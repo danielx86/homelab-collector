@@ -35,7 +35,7 @@ HELPER_DOMAINS = {"template", "statistics", "history_stats", "threshold", "deriv
                   "generic_hygrostat", "mold_indicator", "combine"}
 INPUT_LISTS = ["input_boolean", "input_number", "input_select", "input_text", "input_datetime", "input_button",
                "counter", "timer", "schedule"]
-SECRETISH = re.compile(r"pass|psk|key|secret|preshared|x_", re.I)
+SECRETISH = re.compile(r"pass|psk|key|secret|preshared|x_", re.IGNORECASE)
 
 
 def jdump(o, sort=False):
@@ -70,7 +70,8 @@ class Ssh:
                      "-o", f"UserKnownHostsFile={state / 'known_hosts'}", "-o", "StrictHostKeyChecking=accept-new"]
 
     def cat(self, user, host, path):
-        r = subprocess.run(["ssh", *self.opts, f"{user}@{host}", f"cat {path}"], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(["ssh", *self.opts, f"{user}@{host}", f"cat {path}"], capture_output=True, text=True, timeout=60,
+                           check=False)
         if r.returncode != 0 or not r.stdout.strip():
             raise RuntimeError(f"ssh {host} cat {path}: rc={r.returncode} {r.stderr.strip()[:120]}")
         return r.stdout
@@ -111,8 +112,8 @@ def _existing_by_id(repo_dir, folder):
             continue
         try:
             m[str(json.loads(f.read_text()).get("id"))] = str(f.relative_to(repo_dir))
-        except Exception:  # noqa: BLE001
-            pass
+        except (OSError, ValueError, AttributeError):
+            continue  # not a snapshot file (no id): leave it alone
     return m
 
 

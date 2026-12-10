@@ -26,7 +26,7 @@ def _state_file(cfg):
 
 
 def run_all(cfg, prev_state=None):
-    from collector.cli import run_checks, CHECKS
+    from collector.cli import CHECKS, run_checks
     return run_checks(cfg, list(CHECKS), prev_state)
 
 

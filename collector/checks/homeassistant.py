@@ -57,7 +57,7 @@ class Api:
 
     @staticmethod
     def _iso(t):
-        return urllib.parse.quote(dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat())
+        return urllib.parse.quote(dt.datetime.fromtimestamp(t, dt.UTC).isoformat())
 
     def history(self, entity, a, b):
         h = self.get(f"/api/history/period/{self._iso(a)}?end_time={self._iso(b)}&filter_entity_id={entity}"
@@ -91,7 +91,7 @@ def evaluate_core(states, issues, rep, expect=None, disabled=()):
 
 def evaluate_weather(states, notify, rep, wc, now=None):
     now = now or time.time()
-    g = lambda e: states.get(e, {}).get("state", "missing")  # noqa: E731
+    g = lambda e: states.get(e, {}).get("state", "missing")
     bad = []
     if wc.get("automation") and g(wc["automation"]) != "on":
         bad.append(f"automation is {g(wc['automation'])}")

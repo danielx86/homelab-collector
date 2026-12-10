@@ -23,7 +23,7 @@ def test_pbs_stale_group_retired_and_gc():
 
 
 def test_opnsense_gateway_and_alarms_and_leases():
-    now = dt.datetime(2026, 1, 2, 12, tzinfo=dt.timezone.utc)
+    now = dt.datetime(2026, 1, 2, 12, tzinfo=dt.UTC)
     d = {"gateways": [{"name": "WAN_DHCP", "status_translated": "Online", "loss": "12.0 %"}],
          "gateway_log": [{"timestamp": "2026-01-02T08:00:00+00:00", "line": "Alarm: WAN_DHCP (x) -> loss"},
                          {"timestamp": "2025-12-30T08:00:00+00:00", "line": "Alarm: WAN_DHCP (x) -> loss"}],

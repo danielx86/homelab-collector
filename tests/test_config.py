@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from collector.config import Config
 from collector.report import Report, norm
 
@@ -24,6 +26,6 @@ def test_norm_ignores_numbers():
 
 
 def test_example_config_has_no_private_ranges():
-    text = open("config.example.yaml").read()
+    text = Path("config.example.yaml").read_text()
     for bad in ("10.", "192.168.", "172.16."):
         assert bad not in text

@@ -31,7 +31,7 @@ class Client:
                 if self._req("GET", "/proxy/network/api/self")[0] == 200:
                     return
         except Exception:  # noqa: BLE001
-            pass
+            self.cache.unlink(missing_ok=True)  # unreadable or stale cache: log in fresh
         self.cookie, self.csrf = "", None
         st, _ = self._req("POST", "/api/auth/login", {"username": cfg.get("unifi.username"),
                                                       "password": cfg.secret("unifi_password"), "rememberMe": False})

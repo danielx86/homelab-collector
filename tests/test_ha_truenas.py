@@ -8,7 +8,7 @@ NOW = 1_000_000_000
 
 
 def iso(t):
-    return dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat()
+    return dt.datetime.fromtimestamp(t, dt.UTC).isoformat()
 
 
 def test_core_repairs_expected_states_and_disabled():
@@ -42,7 +42,7 @@ def test_weather_chain_ok():
 
 def test_alert_chain_gates_and_unexplained():
     ac = {"cameras": ["front"], "garage_quiet_min": 10, "cooldown_s": 60}
-    rv = lambda i, t, cam="front", sev="alert": {"id": i, "start_time": t, "end_time": t + 10, "camera": cam,  # noqa: E731
+    rv = lambda i, t, cam="front", sev="alert": {"id": i, "start_time": t, "end_time": t + 10, "camera": cam,
                                                 "severity": sev, "data": {"objects": ["person"]}}
     reviews = [rv("pushed", NOW), rv("cool", NOW + 30), rv("garage", NOW + 1000), rv("mystery", NOW + 5000),
                rv("other-cam", NOW + 6000, cam="back"), rv("det", NOW + 7000, sev="detection")]

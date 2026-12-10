@@ -32,7 +32,8 @@ class Repo:
                                            f"-o UserKnownHostsFile={state / 'known_hosts'} -o StrictHostKeyChecking=accept-new")
 
     def git(self, *a, check=True):
-        r = subprocess.run(["git", "-C", str(self.dir), *a], capture_output=True, text=True, env=self.env, timeout=300)
+        r = subprocess.run(["git", "-C", str(self.dir), *a], capture_output=True, text=True, env=self.env, timeout=300,
+                           check=False)
         if check and r.returncode != 0:
             raise RuntimeError(f"git {a[0]} failed: {r.stderr.strip()[:200]}")
         return r
@@ -41,7 +42,7 @@ class Repo:
         if not (self.dir / ".git").exists():
             self.dir.mkdir(parents=True, exist_ok=True)
             r = subprocess.run(["git", "clone", "-q", "-b", self.branch, self.url, str(self.dir)], capture_output=True,
-                               text=True, env=self.env, timeout=600)
+                               text=True, env=self.env, timeout=600, check=False)
             if r.returncode != 0:
                 raise RuntimeError(f"git clone failed: {r.stderr.strip()[:200]}")
         else:
