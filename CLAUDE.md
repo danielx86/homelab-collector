@@ -30,7 +30,7 @@ run as a TrueNAS custom app.
 | `collector/report.py` | Report lines (ACT / WATCH / OK per area) and markdown rendering |
 | `collector/notify/` | Outputs: `kuma.py`, `pushover.py`, `healthchecks.py` (all never raise; unconfigured = silently skipped) |
 | `collector/checks/` | One module per source: generic (config-driven app checks), proxmox, pbs, truenas, unifi, opnsense, frigate, homeassistant (+ weather chain, alert chain). Each has `fetch` (I/O) / `evaluate` (pure, tested) / `run(cfg, rep)` and only reads |
-| `docker/crontab` | supercronic schedule inside the container |
+| `docker/crontab` | fallback schedule; normally generated at start from config `schedule.times` (`collector crontab`) |
 | `tests/` | pytest, no network: checks get fake HTTP responses |
 
 ## Levels

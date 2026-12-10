@@ -51,3 +51,13 @@ def test_snapshot_secret_filter_and_drop():
     d = {"image": {"running_mode": "night", "hflip": True}}
     snapshot._drop(d, "image.running_mode")
     assert d == {"image": {"hflip": True}}
+
+
+def test_crontab_from_config(capsys):
+    from collector.cli import crontab
+    class C:
+        def get(self, k):
+            return {"nightly": "0 8 * * *"} if k == "schedule.times" else None
+    crontab(C())
+    out = capsys.readouterr().out
+    assert "0 8 * * *  python -m collector nightly --scheduled" in out and "30 3 * * *  python -m collector snapshot" in out

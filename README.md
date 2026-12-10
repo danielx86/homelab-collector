@@ -20,7 +20,7 @@ docker run --rm -v ./config:/config:ro -v ./secrets:/secrets:ro ghcr.io/danielx8
 | `digest` | Mon 08:00 | all checks + config drift of the week; always pushed |
 | `serve` | always (if config has `ops_api`) | ops API: MCP server for Claude Code on port 8765 (bearer token). Reads + audited writes (HA, NVR, SSH, docs, daily review) |
 
-No arguments = run the schedule (supercronic); config `schedule.enabled` picks which scheduled jobs run.
+No arguments = run the schedule (supercronic); config `schedule.enabled` picks which scheduled jobs run, `schedule.times` sets when (cron, container local time; read at container start). `collector crontab` prints the result.
 Outputs without their secret are skipped, so a trial run with no notification secrets is silent.
 
 ## Mounts

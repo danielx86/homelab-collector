@@ -1,4 +1,4 @@
-# supercronic schedule; times are container local time (TZ env). Each job is safe to re-run.
+# Fallback supercronic schedule (normally generated from config `schedule.times` by `collector crontab`); times are container local time (TZ env). Each job is safe to re-run.
 # --scheduled: skipped unless listed in config `schedule.enabled` (omit that key to run all).
 30 3 * * *  python -m collector snapshot --scheduled
 30 6 * * *  python -m collector nightly --scheduled

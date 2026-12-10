@@ -76,7 +76,21 @@ def serve(cfg, args=()):
     return mcp_server.serve(cfg)
 
 
-JOBS = {"serve": serve, "selftest": selftest, "check": check, "nightly": nightly, "digest": digest, "snapshot": snapshot}
+DEFAULT_TIMES = {"snapshot": "30 3 * * *", "nightly": "30 6 * * *", "digest": "0 8 * * 1"}
+
+
+def crontab(cfg):
+    """Print the supercronic crontab: config `schedule.times` (cron, container local time) over the defaults."""
+    import re
+    times = {**DEFAULT_TIMES, **(cfg.get("schedule.times") or {})}
+    for job, expr in times.items():
+        if job not in DEFAULT_TIMES or not re.fullmatch(r"[0-9*/,\-]+( [0-9*/,\-]+){4}", str(expr).strip()):
+            raise SystemExit(f"schedule.times.{job}: bad job or cron expression {expr!r}")
+        print(f"{str(expr).strip()}  python -m collector {job} --scheduled")
+    return 0
+
+
+JOBS = {"serve": serve, "crontab": crontab, "selftest": selftest, "check": check, "nightly": nightly, "digest": digest, "snapshot": snapshot}
 
 
 def main(argv=None):
