@@ -65,3 +65,20 @@ def test_truenas_pool_alert_replication_temp():
     assert ("ACT", "alert CRITICAL: disk failed") in out and ("ACT", "pool tank DEGRADED") in out
     assert ("ACT", "replication r1 last ran 40 h ago") in out and ("ACT", "disk sda 52 °C") in out
     assert not any("fyi" in t for _, t in out)
+
+
+def test_kuma_status_page():
+    from collector.checks import kuma
+    d = {"page": {"publicGroupList": [{"name": "G", "monitorList": [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]}]},
+         "beats": {"heartbeatList": {"1": [{"status": 1}], "2": [{"status": 1}, {"status": 0}]},
+                   "uptimeList": {"1_24": 1, "2_24": 0.98}}}
+    rep = Report()
+    kuma.evaluate(d, rep)
+    assert ("WATCH", "Infra", "Uptime Kuma", "b is down now") in rep.lines
+    assert rep.data["kuma"]["b"]["uptime_24h_pct"] == 98.0 and "### Uptime Kuma" in rep.markdown("t")
+
+
+def test_wind_detail():
+    rep = Report()
+    ha.evaluate_wind([(NOW, {"wind_speed": 9}), (NOW + 3600, {"wind_speed": 21})], rep, {"wind_speed": 5, "wind_speed_unit": "mph"})
+    assert rep.data["wind"]["max"] == 21

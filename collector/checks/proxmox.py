@@ -68,6 +68,11 @@ def evaluate(d, rep, retired=(), now=None):
             rep.add("ACT", AREA, SRC, f"{g['vmid']} {g['name']} is {g['status']}")
         elif s["uptime"] - up > 3600 and up < 86400:
             rep.add("WATCH", AREA, SRC, f"{g['vmid']} {g['name']} restarted {up / 3600:.1f} h ago (host up longer)")
+    rep.detail("Proxmox guests", ["id", "name", "status", "up h"],
+               [[g["vmid"], g["name"], g["status"], round((g.get("uptime") or 0) / 3600)] for g in d["guests"]])
+    rep.data["proxmox"] = {"ram_pct": round(mem, 1), "load": float(s["loadavg"][0]), "updates": d["updates"],
+                           "guests": {g["name"]: {"status": g["status"], "uptime_h": round((g.get("uptime") or 0) / 3600, 1)}
+                                      for g in d["guests"]}}
     for st in d["storage"]:
         if st.get("total"):
             pct = st["used"] / st["total"] * 100

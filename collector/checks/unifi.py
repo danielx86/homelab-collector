@@ -110,6 +110,26 @@ def evaluate(d, rep, cameras=None, wifi=None, prev_aps=None):
         if prev and prev != ap:
             rep.add("WATCH", "Camera Wi-Fi", "UniFi", f"{cam} moved AP {prev} -> {ap}")
     rep.state["camera_aps"] = aps
+    rows, data = [], {}
+    for cam, ip in (cameras or {}).items():
+        c = sta.get(ip)
+        if c:
+            row = {"ap": names.get(c.get("ap_mac"), c.get("ap_mac")), "signal": c.get("signal"),
+                   "retries_pct": c.get("wifi_tx_retries_percentage"), "uptime_h": round((c.get("uptime") or 0) / 3600, 1),
+                   "tx_mbps": round((c.get("tx_rate") or 0) / 1000, 1), "rx_mbps": round((c.get("rx_rate") or 0) / 1000, 1),
+                   "channel": c.get("channel"), "radio": c.get("radio")}
+            data[cam] = row
+            rows.append([cam, *row.values()])
+    if rows:
+        rep.detail("Camera Wi-Fi", ["camera", "AP", "signal dBm", "retries %", "uptime h", "tx Mbps", "rx Mbps", "channel", "radio"], rows,
+                   "uptime = time since the camera last (re)connected; under 24 h means a drop, roam or reboot.")
+    apr = []
+    for dv in d["devices"]:
+        cu = {r.get("radio"): r.get("cu_total") for r in dv.get("radio_table_stats") or []}
+        apr.append([dv.get("name"), "up" if dv.get("state") == 1 else "DOWN", dv.get("num_sta"), cu.get("ng"), cu.get("na")])
+    rep.detail("Access points", ["AP", "state", "clients", "2.4 GHz busy %", "5 GHz busy %"], apr)
+    rep.data["unifi"] = {"cameras": data, "aps": {r[0]: {"clients": r[2], "busy_24": r[3], "busy_5": r[4]} for r in apr},
+                         "connection_success_pct": ratio}
     if parts:
         rep.add("OK", "Camera Wi-Fi", "UniFi", "; ".join(parts))
 

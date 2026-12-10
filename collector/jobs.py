@@ -31,13 +31,13 @@ def run_all(cfg, prev_state=None):
     return run_checks(cfg, list(CHECKS), prev_state)
 
 
-def _commit(cfg, rel, text, msg, rep):
+def _commit(cfg, files, msg, rep):
     if not cfg.get("git.repo_url"):
         return ""
     repo = gitrepo.Repo(cfg)
     try:
         repo.sync()
-        return repo.commit_files({rel: text}, msg)
+        return repo.commit_files(files, msg)
     except Exception as e:  # noqa: BLE001
         rep.add("WATCH", "Infra", "collector", f"report not committed: {e}")
         print(f"WATCH collector: report not committed: {e}", file=sys.stderr)
@@ -79,7 +79,11 @@ def nightly(cfg, seed=False):
         "to watch.", f"to watch ({len(new(rep.by_level('WATCH')))} new since last run).", 1)
     print(text)
     rel = cfg.get("nightly.report_path", "reports/nightly/{date}.md").format(date=today)
-    _commit(cfg, rel, text, f"Nightly check {today}", rep)
+    files = {rel: text}
+    if cfg.get("nightly.data_path"):
+        files[cfg.get("nightly.data_path").format(date=today)] = json.dumps(
+            {"date": today, "lines": [list(x) for x in rep.sorted()], **rep.data}, indent=1, default=str) + "\n"
+    _commit(cfg, files, f"Nightly check {today}", rep)
     act, watch = rep.by_level("ACT"), rep.by_level("WATCH")  # after the commit: a commit failure counts too
     new_watch = new(watch)
     rep.state["watch"] = sorted({norm(f"{x[2]}: {x[3]}") for x in watch})
@@ -109,7 +113,7 @@ def digest(cfg):
     text = rep.markdown(f"Ops digest {today}")
     print(text)
     rel = cfg.get("digest.report_path", "reports/digest-{date}.md").format(date=today)
-    _commit(cfg, rel, text, f"Ops digest {today}", rep)
+    _commit(cfg, {rel: text}, f"Ops digest {today}", rep)
     kuma.push(cfg, cfg.get("digest.kuma_key", "digest"), True, f"{len(act)} act, {len(watch)} watch")
     url = cfg.get("nightly.report_url")
     title = "Ops weekly: all OK" if not act and not watch else f"Ops weekly: {len(act)} act, {len(watch)} watch"

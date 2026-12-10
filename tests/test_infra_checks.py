@@ -51,10 +51,10 @@ def test_unifi_cameras_state_and_ap_move():
 
 
 def test_frigate_down_camera_and_noisy_night():
-    start = NOW - 8 * 3600
+    start = NOW - 8 * 3600           # 22:00 in the test's frame; evening_start = 18:00
     d = {"stats": {"cameras": {"front": {"camera_fps": 5}, "back": {"camera_fps": 0}, "spare": {"camera_fps": 0}},
                    "detectors": {"x": {"inference_speed": 20}}, "service": {"uptime": 86400, "storage": {}}},
-         "night_start": start,
+         "evening_start": start - 4 * 3600,
          "recordings": {"front": [(start + h * 3600, 40 * 60) for h in range(8)], "back": []},
          "reviews": [{"camera": "front", "data": {"objects": ["person"]}}]}
     rep = Report()

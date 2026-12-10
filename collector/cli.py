@@ -2,7 +2,7 @@
 import sys
 
 from collector import __version__
-from collector.checks import frigate, generic, homeassistant, opnsense, pbs, proxmox, truenas, unifi
+from collector.checks import frigate, generic, homeassistant, kuma, opnsense, pbs, proxmox, truenas, unifi
 from collector.config import Config
 from collector.report import Report
 
@@ -16,6 +16,7 @@ CHECKS = {
     "frigate": ("Infra", "Frigate", frigate.run, "frigate"),
     "truenas": ("Infra", "TrueNAS", truenas.run, "truenas"),
     "homeassistant": ("Infra", "Home Assistant", homeassistant.run, "homeassistant"),
+    "kuma": ("Infra", "Uptime Kuma", kuma.run, "kuma.status_page"),
 }
 
 SECRETS = ["pushover_app_token", "pushover_user_key", "kuma_push_tokens", "healthchecks_ping_url", "proxmox_token",

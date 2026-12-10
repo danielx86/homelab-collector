@@ -59,6 +59,13 @@ class Api:
     def _iso(t):
         return urllib.parse.quote(dt.datetime.fromtimestamp(t, dt.UTC).isoformat())
 
+    def history_attrs(self, entity, a, b):
+        h = self.get(f"/api/history/period/{self._iso(a)}?end_time={self._iso(b)}&filter_entity_id={entity}"
+                     "&significant_changes_only=0")
+        # attribute-only changes move last_updated, not last_changed
+        return [(dt.datetime.fromisoformat(r.get("last_updated") or r["last_changed"]).timestamp(), r.get("attributes", {}))
+                for r in (h[0] if h else [])]
+
     def history(self, entity, a, b):
         h = self.get(f"/api/history/period/{self._iso(a)}?end_time={self._iso(b)}&filter_entity_id={entity}"
                      "&significant_changes_only=0&minimal_response&no_attributes")
@@ -157,6 +164,22 @@ def analyze_alerts(reviews, runs, enable_hist, garage_hist, ac):
     return rows, detections
 
 
+def evaluate_wind(hist, rep, now_attrs):
+    """hist: [(ts, attrs)] of the weather entity overnight. Wind explains motion noise (trees, decorations)."""
+    speeds = [a.get("wind_speed") for _, a in hist if isinstance(a.get("wind_speed"), (int, float))]
+    unit = now_attrs.get("wind_speed_unit", "")
+    per_hour = {}
+    for t, at in hist:
+        if isinstance(at.get("wind_speed"), (int, float)):
+            h = dt.datetime.fromtimestamp(t).strftime("%m-%d %H:00")
+            per_hour[h] = max(per_hour.get(h, 0), at["wind_speed"])
+    rows = [[h, f"{v:.0f}"] for h, v in sorted(per_hour.items())]
+    rep.detail(f"Wind overnight 18:00-08:00, max per hour ({unit})", ["hour", "wind"], rows or [["-", "no data"]],
+               f"max {max(speeds):.0f} {unit}, now {now_attrs.get('wind_speed')} {unit}. Over ~15 {unit} expect more "
+               "recording on outdoor cameras (trees, decorations); check before proposing a mask." if speeds else "")
+    rep.data["wind"] = {"max": max(speeds) if speeds else None, "now": now_attrs.get("wind_speed"), "unit": unit}
+
+
 def evaluate_alerts(rows, detections, rep):
     unexplained = [x for x in rows if not x["pushed"] and not x["why"]]
     for x in unexplained:
@@ -171,6 +194,19 @@ def evaluate_alerts(rows, detections, rep):
             f"{len(rows)} person alerts, {sum(x['pushed'] for x in rows)} pushed; held back by gates: "
             + (", ".join(f"{k} x{v}" for k, v in gated.items()) or "none")
             + f"; person detections without alert: {len(detections)}")
+    rep.detail("Person alerts last 24 h", ["time", "camera", "pushed", "why not pushed", "review id"],
+               [[dt.datetime.fromtimestamp(x["t"]).strftime("%m-%d %H:%M:%S"), x["camera"], "yes" if x["pushed"] else "no",
+                 ", ".join(x["why"]) or ("UNEXPLAINED" if not x["pushed"] else ""), x["id"]] for x in rows]
+               or [["-", "none", "", "", ""]],
+               "Gates: alerts switched off (input_boolean), garage door changed < 10 min before (people at the cars), "
+               "60 s cooldown. UNEXPLAINED = Frigate alerted, nothing held it back, but no push ran: look at HA traces.")
+    rep.detail("Person detections without alert (street / outside zones)", ["time", "camera", "review id"],
+               [[dt.datetime.fromtimestamp(r["start_time"]).strftime("%m-%d %H:%M:%S"), r["camera"], r["id"]]
+                for r in detections] or [["-", "none", ""]])
+    rep.data["alert_chain"] = {"alerts": len(rows), "pushed": sum(x["pushed"] for x in rows),
+                               "unexplained": [x["id"] for x in rows if not x["pushed"] and not x["why"]],
+                               "gated": {w: sum(w in x["why"] for x in rows) for w in {w for x in rows for w in x["why"]}},
+                               "detections_without_alert": len(detections)}
 
 
 def _reviews(frigate_url, a, b):
@@ -193,6 +229,16 @@ def run(cfg, rep):
     if wc:
         notify = next((d["services"] for d in api.get("/api/services") if d["domain"] == "notify"), {})
         rep.section("Weather chain", "Home Assistant", evaluate_weather, states, notify, rep, wc)
+    we = cfg.get("homeassistant.weather_entity")
+    if we:
+        def wind():
+            b = time.time()
+            ev = dt.datetime.fromtimestamp(b).replace(hour=18, minute=0, second=0, microsecond=0)
+            if ev.timestamp() > b - 12 * 3600:
+                ev -= dt.timedelta(days=1)
+            evaluate_wind(api.history_attrs(we, ev.timestamp(), min(b, ev.timestamp() + 14 * 3600)), rep,
+                          states.get(we, {}).get("attributes", {}))
+        rep.section("Recording", "Home Assistant", wind)
     ac = cfg.get("alert_chain")
     if ac:
         def alerts():

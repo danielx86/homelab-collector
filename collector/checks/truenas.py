@@ -79,6 +79,14 @@ def evaluate(d, rep, temp_watch=45, temp_act=50, repl_max_h=26, now=None):
     for name, t in (d["disk_temps"] or {}).items():
         if isinstance(t, (int, float)) and t > temp_watch:
             rep.add("ACT" if t > temp_act else "WATCH", AREA, SRC, f"disk {name} {t:.0f} °C")
+    rep.detail("TrueNAS pools and disks", ["pool", "status", "used %"],
+               [[p["name"], p.get("status"), f"{p['allocated'] / p['size'] * 100:.0f}" if p.get("size") else "?"]
+                for p in d["pools"] or []],
+               "Disk temperatures °C: " + ", ".join(f"{k} {v:.0f}" for k, v in sorted((d["disk_temps"] or {}).items())
+                                                   if isinstance(v, (int, float))))
+    rep.data["truenas"] = {"pools_used_pct": {p["name"]: round(p["allocated"] / p["size"] * 100, 1)
+                                              for p in d["pools"] or [] if p.get("size")},
+                           "disk_temps": d["disk_temps"]}
     for j in d["jobs_failed"] or []:
         rep.add("WATCH", AREA, SRC, f"failed job {j.get('method')}")
     if healthy:

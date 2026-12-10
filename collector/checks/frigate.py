@@ -21,24 +21,30 @@ def fetch(cfg, now=None):
     today6 = dt.datetime.fromtimestamp(now).replace(hour=6, minute=0, second=0, microsecond=0)
     if dt.datetime.fromtimestamp(now) < today6:
         today6 -= dt.timedelta(days=1)
-    b = today6.timestamp()
-    a = b - 8 * 3600
+    a = today6.timestamp() - 12 * 3600          # 18:00 the evening before
+    b = min(now, a + 14 * 3600)                 # .. 08:00 (or now)
     rec = {}
     for cam in (cfg.get("recording_night_max", {}) or {}):
         rec[cam] = [(s["start_time"], s.get("duration", 0))
                     for s in net.get_json(f"{base}/api/{cam}/recordings?after={a:.0f}&before={b:.0f}")]
-    return {"stats": net.get_json(f"{base}/api/stats"), "night_start": a, "recordings": rec,
+    return {"stats": net.get_json(f"{base}/api/stats"), "evening_start": a, "recordings": rec,
             "reviews": net.get_json(f"{base}/api/review?after={now - 86400:.0f}&before={now:.0f}&limit=1000")}
 
 
-def night_medians(d):
+def hourly(d):
+    """camera -> 14 recording-minute totals, hour 0 = 18:00 .. hour 13 = 07:00."""
     out = {}
     for cam, segs in d["recordings"].items():
-        per = [0.0] * 8
+        per = [0.0] * 14
         for start, dur in segs:
-            per[max(0, min(7, int((start - d["night_start"]) // 3600)))] += dur / 60
-        out[cam] = (sorted(per)[4], max(per))
+            per[max(0, min(13, int((start - d["evening_start"]) // 3600)))] += dur / 60
+        out[cam] = per
     return out
+
+
+def night_medians(d):
+    """22:00-06:00 (hours 4..11): (median, max) per camera."""
+    return {cam: (sorted(per[4:12])[4], max(per[4:12])) for cam, per in hourly(d).items()}
 
 
 def evaluate(d, rep, ignore=(), storage_watch=80, night_max=None):
@@ -67,6 +73,29 @@ def evaluate(d, rep, ignore=(), storage_watch=80, night_max=None):
             objs[f"{r['camera']}:{o}"] = objs.get(f"{r['camera']}:{o}", 0) + 1
     top = ", ".join(f"{k} {v}" for k, v in sorted(objs.items(), key=lambda kv: -kv[1])[:6]) or "none"
     parts = ", ".join(f"{c} {m:.0f} (max {mx:.0f})" for c, (m, mx) in med.items())
+    hrs = hourly(d)
+    if hrs:
+        cams_h = list(hrs)
+        rep.detail("Recording minutes per hour (18:00-08:00)", ["hour", *cams_h],
+                   [[f"{(18 + i) % 24:02d}"] + [f"{hrs[c][i]:.0f}" for c in cams_h] for i in range(14)],
+                   "Minutes of recorded (motion) video per camera per hour. Compare with the baselines in the reports repo guide.")
+    rep.detail("Frigate cameras", ["camera", "camera fps", "detect fps", "process fps", "skipped fps"],
+               [[c, v.get("camera_fps"), v.get("detection_fps"), v.get("process_fps"), v.get("skipped_fps")]
+                for c, v in cams.items()])
+    by = {}
+    for r in d["reviews"]:
+        for o in r["data"]["objects"]:
+            k = (r["camera"], o)
+            by.setdefault(k, [0, 0])[0 if r.get("severity") == "alert" else 1] += 1
+    if by:
+        rep.detail("Reviews last 24 h by camera and object", ["camera", "object", "alerts", "detections"],
+                   [[c, o, a, n] for (c, o), (a, n) in sorted(by.items())])
+    rep.data["frigate"] = {"rec_min_per_hour_from_18h": {c: [round(x, 1) for x in v] for c, v in hrs.items()},
+                           "night_median_max": med, "cameras": {c: {k: v.get(k) for k in ("camera_fps", "detection_fps",
+                                                                                     "process_fps", "skipped_fps")}
+                                                                for c, v in cams.items()},
+                           "reviews_24h": {f"{c}:{o}": v for (c, o), v in by.items()},
+                           "detector_ms": det, "uptime_d": round(up, 2)}
     rep.add("WATCH" if noisy else "OK", "Recording", SRC,
             f"night median rec-min/h 22-06: {parts or 'n/a'}. 24 h reviews: {len(d['reviews'])} ({top})")
 

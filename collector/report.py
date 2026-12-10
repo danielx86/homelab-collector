@@ -9,6 +9,13 @@ class Report:
         self.lines = []
         self.prev_state = prev_state or {}  # what the last run saved (e.g. camera APs)
         self.state = {}                     # what this run wants saved
+        self.details = []                   # (title, markdown) appended under "## Details"
+        self.data = {}                      # raw numbers for trend analysis (JSON next to the report)
+
+    def detail(self, title, headers, rows, note=""):
+        md = [f"| {' | '.join(headers)} |", "|" + "---|" * len(headers)]
+        md += ["| " + " | ".join(str(c).replace("|", "/") for c in r) + " |" for r in rows]
+        self.details.append((title, (note + "\n\n" if note else "") + "\n".join(md)))
 
     def add(self, level, area, source, text):
         assert level in ORDER, level
@@ -32,6 +39,10 @@ class Report:
         md = [f"# {title}", "", f"{len(act)} to act on, {len(watch)} to watch.", "",
               "| Area | Level | Source | Detail |", "|---|---|---|---|"]
         md += [f"| {a} | {lv} | {s} | {t.replace('|', '/')} |" for lv, a, s, t in self.sorted()]
+        if self.details:
+            md += ["", "## Details"]
+            for heading, body in self.details:
+                md += ["", f"### {heading}", "", body]
         return "\n".join(md) + "\n"
 
 

@@ -24,6 +24,7 @@ checks:            # generic checks: app names live only here
   - {type: docker_container, name: web-app container, container: compose-web-app-1}
 kuma:
   url: http://kuma.example.lan:3001
+  status_page: homelab      # public status page: monitor states + 24 h uptime in the report
 frigate:
   url: http://nvr.example.lan:5000
   ignore_cameras: []
@@ -46,6 +47,7 @@ homeassistant:
   url: http://ha.example.lan:8123
   expect_states: {binary_sensor.front_door: ["on", "off"], input_boolean.person_alerts: ["on"]}
   disabled_on_purpose: [automation.holiday_lights]
+  weather_entity: weather.home   # overnight wind per hour (explains motion noise)
 weather_chain:          # any break here is ACT
   automation: automation.weather_warning_alerts
   api_status: binary_sensor.weather_api_status
@@ -71,6 +73,7 @@ git:                    # private repo for reports + snapshots (secret: git_depl
   author_email: collector@example.invalid
 nightly:
   report_path: reports/nightly/{date}.md
+  data_path: data/nightly/{date}.json   # raw numbers for trends (optional)
   report_url: https://github.com/owner/private-ops/blob/main/{path}
   areas:                # area -> Kuma push token key (secret kuma_push_tokens is {key: token})
     Infra: nightly_infra
