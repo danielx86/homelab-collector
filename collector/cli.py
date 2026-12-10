@@ -20,7 +20,7 @@ CHECKS = {
 
 SECRETS = ["pushover_app_token", "pushover_user_key", "kuma_push_tokens", "healthchecks_ping_url", "proxmox_token",
            "pbs_token", "opnsense_key", "opnsense_secret", "unifi_password",
-           "truenas_api_key", "homeassistant_token"]
+           "truenas_api_key", "homeassistant_token", "git_deploy_key", "ssh_key"]
 
 
 def selftest(cfg):
@@ -32,8 +32,8 @@ def selftest(cfg):
     return 0
 
 
-def run_checks(cfg, names):
-    rep = Report()
+def run_checks(cfg, names, prev_state=None):
+    rep = Report(prev_state)
     for n in names:
         area, src, fn, key = CHECKS[n]
         if cfg.get(key) is None:
@@ -54,7 +54,22 @@ def check(cfg, names=()):
     return 1 if rep.by_level("ACT") else 0
 
 
-JOBS = {"selftest": selftest, "check": check}
+def nightly(cfg, args=()):
+    from collector import jobs
+    return jobs.nightly(cfg, seed="--seed" in args)
+
+
+def digest(cfg, args=()):
+    from collector import jobs
+    return jobs.digest(cfg)
+
+
+def snapshot(cfg, args=()):
+    from collector import snapshot as snap
+    return snap.snapshot(cfg, dry="--dry-run" in args)
+
+
+JOBS = {"selftest": selftest, "check": check, "nightly": nightly, "digest": digest, "snapshot": snapshot}
 
 
 def main(argv=None):
@@ -67,4 +82,4 @@ def main(argv=None):
     except FileNotFoundError as e:
         print(f"config not found: {e.filename} (mount it at /config/config.yaml or set COLLECTOR_CONFIG)", file=sys.stderr)
         return 3
-    return JOBS[argv[0]](cfg, *([argv[1:]] if argv[0] == "check" else []))
+    return JOBS[argv[0]](cfg, *([argv[1:]] if argv[0] in ("check", "nightly", "digest", "snapshot") else []))

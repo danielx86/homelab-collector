@@ -1,5 +1,4 @@
-# supercronic schedule (container TZ from the TZ env var). Jobs are added as checks are ported (phase 3).
-# 30 6 * * *  collector nightly
-# 0 8 * * 1   collector digest
-# 30 3 * * *  collector snapshot
-0 12 * * *  collector selftest
+# supercronic schedule; times are container local time (TZ env). Each job is safe to re-run.
+30 3 * * *  python -m collector snapshot
+30 6 * * *  python -m collector nightly
+0 8 * * 1   python -m collector digest

@@ -20,11 +20,15 @@ run as a TrueNAS custom app.
 ## Layout
 | Path | What |
 |---|---|
-| `collector/cli.py` | Entry point: `collector <job>`; jobs: `selftest`, `nightly`, `digest`, `snapshot` |
+| `collector/cli.py` | Entry point: `collector <job>`; jobs: `selftest`, `check [name..]`, `nightly [--seed]`, `digest`, `snapshot [--dry-run]`; check registry `CHECKS` |
+| `collector/jobs.py` | nightly (per-area Kuma, Pushover only for ACT or a WATCH new vs `<state>/nightly.json`, Healthchecks ping, report committed) and digest |
+| `collector/snapshot.py` | Live config (SSH files, HA automations/scenes/helpers/dashboards, UniFi APs/WLANs) into the private repo; commits only changes |
+| `collector/gitrepo.py` | Clone/pull/commit/push of the private repo with a deploy key |
+| `collector/net.py`, `collector/ws.py` | Pinned HTTPS (cert checked before credentials are sent), plain JSON GET, docker socket; minimal websocket client |
 | `collector/config.py` | Loads `/config/config.yaml` (or `$COLLECTOR_CONFIG`) and secrets from `/secrets` (or `$COLLECTOR_SECRETS`) |
 | `collector/report.py` | Report lines (ACT / WATCH / OK per area) and markdown rendering |
-| `collector/notify/` | Outputs: `kuma.py`, `pushover.py`, `healthchecks.py`, `gitreport.py` (all never raise) |
-| `collector/checks/` | One module per source (proxmox, pbs, truenas, unifi, opnsense, frigate, homeassistant, ...). Each exposes `run(cfg, rep)` and only reads |
+| `collector/notify/` | Outputs: `kuma.py`, `pushover.py`, `healthchecks.py` (all never raise; unconfigured = silently skipped) |
+| `collector/checks/` | One module per source: generic (config-driven app checks), proxmox, pbs, truenas, unifi, opnsense, frigate, homeassistant (+ weather chain, alert chain). Each has `fetch` (I/O) / `evaluate` (pure, tested) / `run(cfg, rep)` and only reads |
 | `docker/crontab` | supercronic schedule inside the container |
 | `tests/` | pytest, no network: checks get fake HTTP responses |
 
@@ -53,7 +57,9 @@ last-run state), `/reports` (rw, git checkout of the private ops repo; pushed wi
 Runs as uid 10001. No inbound ports.
 
 ## Working rules for Claude in this repo
-- Read-only against the homelab: checks only GET/query; never add a write call to a homelab API.
+- Read-only against the homelab: checks only GET/query; never add a write call to a homelab API. Documented exceptions:
+  OPNsense log search is a POST that reads; the HA helper snapshot opens an options flow and aborts it (changes nothing).
+- Unconfigured outputs are skipped silently: a trial run with no notification secrets sends nothing.
 - Keep checks independent and wrapped (see `report.section`).
 - Add/adjust a test with every check change; keep CI green before tagging.
 - When porting from the private ops repo, move site values into `config.example.yaml` keys with fake defaults.
