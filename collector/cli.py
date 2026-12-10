@@ -24,4 +24,9 @@ def main(argv=None):
     if not argv or argv[0] not in JOBS:
         print(f"usage: collector {{{','.join(JOBS)}}}", file=sys.stderr)
         return 2
-    return JOBS[argv[0]](Config())
+    try:
+        cfg = Config()
+    except FileNotFoundError as e:
+        print(f"config not found: {e.filename} (mount it at /config/config.yaml or set COLLECTOR_CONFIG)", file=sys.stderr)
+        return 3
+    return JOBS[argv[0]](cfg)

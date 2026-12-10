@@ -14,3 +14,9 @@ def test_selftest_runs(tmp_path, capsys, monkeypatch):
 def test_unknown_job():
     assert cli.main(["nope"]) == 2
     assert os.path.exists("docker/crontab")
+
+
+def test_missing_config_is_a_clear_error(monkeypatch, capsys):
+    monkeypatch.setenv("COLLECTOR_CONFIG", "/nonexistent/config.yaml")
+    assert cli.main(["selftest"]) == 3
+    assert "config not found" in capsys.readouterr().err
