@@ -99,3 +99,8 @@ snapshot:               # secret: ssh_key (read-only use: `cat` of each file)
   unifi: {aps_file: unifi/aps.json, wlans_file: unifi/wlans.json}
 schedule:
   enabled: [snapshot, nightly, digest]   # jobs the built-in crontab runs
+ops_api:                 # MCP server for Claude Code (secrets: mcp_token, ops_ssh_key; optional cloudflare_api_token)
+  port: 8765
+  ssh_hosts: [192.0.2.24, 192.0.2.10]
+  docs_dir: /reports
+  guide: knowledge/OPS-GUIDE.md

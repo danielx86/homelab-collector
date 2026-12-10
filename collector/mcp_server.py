@@ -1,0 +1,328 @@
+"""Ops API: a small MCP server (Streamable HTTP, JSON responses, no SSE) so Claude Code on another machine can work
+on the homelab with the collector's credentials and nothing installed locally.
+
+Config:
+ops_api:
+  port: 8765
+  ssh_hosts: [192.0.2.24, 192.0.2.10]     # hosts ssh_run may reach (root, key: secret ops_ssh_key)
+  docs_dir: /reports                       # git checkout whose files read_doc serves (guides, reports, snapshots)
+  guide: knowledge/OPS-GUIDE.md            # pointed to in the MCP instructions
+Secrets: mcp_token (bearer token clients must send), ops_ssh_key (unrestricted SSH key for ssh_run).
+
+Reads use the collector's read-only accounts. Writes (ha_request non-GET, ha_ws, frigate_request non-GET, ssh_run)
+are separate tools so the client asks before each; every write is appended to <state>/ops-api-audit.log, and
+Home Assistant automation / Frigate config saves back up the previous version to <state>/backups/ first.
+"""
+import base64
+import datetime as dt
+import hmac
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import traceback
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from collector import __version__, net
+
+MAX_OUT = 120_000  # characters per tool result
+
+
+def _trim(s):
+    s = s if isinstance(s, str) else json.dumps(s, indent=1, default=str)
+    return s if len(s) <= MAX_OUT else s[:MAX_OUT] + f"\n... [truncated, {len(s)} chars total; narrow the query]"
+
+
+class Ops:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.state = Path(cfg.get("state.dir", "/state"))
+        self.lock = threading.Lock()
+
+    # ---- helpers
+    def audit(self, tool, args, result):
+        self.state.mkdir(parents=True, exist_ok=True)
+        line = json.dumps({"t": dt.datetime.now().isoformat(timespec="seconds"), "tool": tool, "args": args,
+                           "result": str(result)[:300]}, default=str)
+        with self.lock, open(self.state / "ops-api-audit.log", "a") as f:
+            f.write(line + "\n")
+
+    def backup(self, name, text):
+        d = self.state / "backups"
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / f"{dt.datetime.now():%Y%m%d-%H%M%S}-{name}"
+        p.write_text(text if isinstance(text, str) else json.dumps(text, indent=1))
+        return str(p)
+
+    def _ha(self, method, path, body=None):
+        base = self.cfg.get("homeassistant.url").rstrip("/")
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Authorization": "Bearer " + (self.cfg.secret("homeassistant_token") or ""),
+                                              "Content-Type": "application/json"}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                raw = r.read().decode()
+                return r.status, raw
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(errors="replace")
+
+    # ---- tools
+    def run_check(self, names=None):
+        from collector.cli import CHECKS, run_checks
+        names = names or list(CHECKS)
+        return run_checks(self.cfg, names).markdown("Checks (live)")
+
+    def ha_request(self, method="GET", path="/api/states", body=None):
+        method = method.upper()
+        if method != "GET" and path.startswith("/api/config/automation/config/"):
+            st, old = self._ha("GET", path)
+            if st == 200:
+                self.backup("ha-automation-" + path.rsplit("/", 1)[-1] + ".json", old)
+        st, raw = self._ha(method, path, body)
+        if method != "GET":
+            self.audit("ha_request", {"method": method, "path": path, "body": body}, st)
+        return f"HTTP {st}\n{raw}"
+
+    def ha_ws(self, message):
+        from collector.checks.homeassistant import Api
+        res = Api(self.cfg).ws(message)
+        if not str(message.get("type", "")).endswith(("/list", "/get", "get_config", "get_states", "get_services")):
+            self.audit("ha_ws", message, "sent")
+        return res
+
+    def frigate_request(self, method="GET", path="/api/stats", body=None, image=False):
+        base = self.cfg.get("frigate.url").rstrip("/")
+        method = method.upper()
+        if method != "GET" and path.startswith("/api/config/save"):
+            with urllib.request.urlopen(base + "/api/config/raw", timeout=30) as r:
+                self.backup("frigate-config.yml", r.read().decode())
+        data = None if body is None else (body if isinstance(body, str) else json.dumps(body)).encode()
+        req = urllib.request.Request(base + path, data=data, method=method,
+                                     headers={"Content-Type": "text/plain" if isinstance(body, str) else "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                raw, ctype, st = r.read(), r.headers.get("Content-Type", ""), r.status
+        except urllib.error.HTTPError as e:
+            raw, ctype, st = e.read(), e.headers.get("Content-Type", ""), e.code
+        if method != "GET":
+            self.audit("frigate_request", {"method": method, "path": path, "body": str(body)[:500]}, st)
+        if image or ctype.startswith("image/"):
+            return {"_image": base64.b64encode(raw).decode(), "mime": ctype.split(";")[0] or "image/jpeg"}
+        return f"HTTP {st}\n{raw.decode(errors='replace')}"
+
+    def proxmox_get(self, path):
+        from collector.checks.proxmox import Api
+        return Api(self.cfg).get(path)
+
+    def pbs_get(self, path):
+        hdr = {"Authorization": "PBSAPIToken=" + (self.cfg.secret("pbs_token") or "")}
+        return net.pinned_request(f"{self.cfg.get('pbs.url').rstrip('/')}/api2/json{path}", self.cfg.get("pbs.pin"), hdr)
+
+    def truenas_call(self, method, params=None):
+        from collector.checks.truenas import Rpc
+        rpc = Rpc(self.cfg)
+        try:
+            return rpc.call(method, params or [])
+        finally:
+            rpc.w.close()
+
+    def unifi_get(self, path):
+        from collector.checks.unifi import Client
+        return Client(self.cfg).get(path)
+
+    def opnsense_request(self, path, body=None):
+        auth = base64.b64encode(f"{self.cfg.secret('opnsense_key')}:{self.cfg.secret('opnsense_secret')}".encode()).decode()
+        return net.pinned_request(self.cfg.get("opnsense.url").rstrip("/") + path, self.cfg.get("opnsense.pin"),
+                                  {"Authorization": "Basic " + auth}, method="POST" if body is not None else "GET", body=body)
+
+    def cloudflare_get(self, path):
+        req = urllib.request.Request("https://api.cloudflare.com/client/v4" + path,
+                                     headers={"Authorization": "Bearer " + (self.cfg.secret("cloudflare_api_token") or "")})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            return f"HTTP {e.code}\n{e.read().decode(errors='replace')}"
+
+    def ssh_run(self, host, command, timeout=120):
+        if host not in (self.cfg.get("ops_api.ssh_hosts", []) or []):
+            raise ValueError(f"host {host} not in ops_api.ssh_hosts")
+        key = self.cfg.secret("ops_ssh_key")
+        if not key:
+            raise RuntimeError("secret ops_ssh_key missing")
+        fd, kf = tempfile.mkstemp(prefix="opskey-")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(key.strip() + "\n")
+            r = subprocess.run(["ssh", "-i", kf, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                                "-o", f"UserKnownHostsFile={self.state / 'known_hosts'}", "-o", "StrictHostKeyChecking=accept-new",
+                                f"root@{host}", command], capture_output=True, text=True, timeout=timeout, check=False)
+        finally:
+            Path(kf).unlink(missing_ok=True)
+        self.audit("ssh_run", {"host": host, "command": command}, r.returncode)
+        return f"exit {r.returncode}\n--- stdout\n{r.stdout}\n--- stderr\n{r.stderr}"
+
+    def write_doc(self, path, text, message):
+        """Commit one file to the reports repo: only knowledge/** and the review guide CLAUDE.md."""
+        from collector import gitrepo
+        if ".." in Path(path).parts or not (path.startswith("knowledge/") or path == "CLAUDE.md"):
+            raise ValueError("write_doc may only write knowledge/** or CLAUDE.md")
+        repo = gitrepo.Repo(self.cfg)
+        try:
+            with self.lock:
+                repo.sync()
+                sha = repo.commit_files({path: text}, message)
+        finally:
+            repo.close()
+        self.audit("write_doc", {"path": path, "message": message}, sha)
+        return f"committed {sha or '(no change)'}"
+
+    def read_doc(self, path=""):
+        root = Path(self.cfg.get("ops_api.docs_dir", "/reports")).resolve()
+        p = (root / path).resolve()
+        if root not in p.parents and p != root:
+            raise ValueError("path outside docs_dir")
+        if ".git" in p.parts:
+            raise ValueError("no .git access")
+        if p.is_dir():
+            return "\n".join(sorted(f"{x.name}/" if x.is_dir() else x.name for x in p.iterdir() if x.name != ".git"))
+        return p.read_text(errors="replace")
+
+
+S = {"type": "string"}
+O = {"type": "object"}
+TOOLS = [
+    ("run_check", ("Run collector checks live and return the markdown report (read-only). names: any of proxmox, pbs, "
+                  "truenas, opnsense, unifi, frigate, homeassistant, kuma, generic; omit for all."),
+     {"names": {"type": "array", "items": S}}, []),
+    ("read_doc", ("Read a file or list a folder of the reports repo: CLAUDE.md (review guide + baselines), knowledge/ "
+                 "(OPS-GUIDE.md, reference docs, skills), nightly/, data/, snapshot/ (live config copies), review/."),
+     {"path": S}, []),
+    ("ha_request", ("Home Assistant REST API. GET = read (/api/states, /api/states/<id>, /api/history/period/<iso>?end_time=..&"
+                   "filter_entity_id=.., /api/logbook/<iso>?end_time=..&entity=.., /api/config/automation/config/<id>). "
+                   "POST/DELETE = WRITE (save automation, call service /api/services/<domain>/<svc>); automation saves "
+                   "back up the old config first."),
+     {"method": S, "path": S, "body": O}, ["path"]),
+    ("ha_ws", ("Home Assistant websocket command (one message without id), e.g. {\"type\":\"trace/list\",\"domain\":\"automation\"}, "
+              "{\"type\":\"repairs/list_issues\"}, {\"type\":\"lovelace/config\",\"url_path\":\"my-dashboard\"}. "
+              "Commands that change things are writes."), {"message": O}, ["message"]),
+    ("frigate_request", ("Frigate API (no auth). GET /api/stats, /api/config, /api/config/raw, /api/review?after=&before=, "
+                        "/api/<cam>/recordings?after=&before=, /api/<cam>/latest.jpg?height=720&motion=1 (returned as an "
+                        "image). POST /api/config/save?save_option=restart with body = full YAML string = WRITE (old "
+                        "config backed up first)."), {"method": S, "path": S, "body": {}, "image": {"type": "boolean"}}, ["path"]),
+    ("write_doc", ("Commit a file to the reports repo (knowledge/** or CLAUDE.md only), e.g. append to knowledge/CHANGELOG.md "
+                  "after a change, or update a baseline in CLAUDE.md. Send the full new file text."),
+     {"path": S, "text": S, "message": S}, ["path", "text", "message"]),
+    ("proxmox_get", "Proxmox VE API GET (read-only token), path after /api2/json, e.g. /nodes/pve/qemu, /cluster/resources.",
+     {"path": S}, ["path"]),
+    ("pbs_get", "Proxmox Backup Server API GET (read-only), path after /api2/json, e.g. /admin/datastore.", {"path": S}, ["path"]),
+    ("truenas_call", "TrueNAS JSON-RPC call (read-only admin), e.g. pool.query, alert.list, disk.temperatures, app.query.",
+     {"method": S, "params": {"type": "array"}}, ["method"]),
+    ("unifi_get", ("UniFi Network API GET (view-only), {site} is filled in: /api/s/{site}/stat/sta, /api/s/{site}/stat/device, "
+                  "/api/s/{site}/rest/wlanconf."), {"path": S}, ["path"]),
+    ("opnsense_request", ("OPNsense API (limited read-only user). GET by default; body => POST for search endpoints, e.g. "
+                         "/api/dnsmasq/leases/search, /api/routes/gateway/status, /api/diagnostics/log/core/gateways."),
+     {"path": S, "body": O}, ["path"]),
+    ("cloudflare_get", ("Cloudflare API GET (read-only token), path after /client/v4, e.g. /zones, /zones/<id>/dns_records, "
+                       "/accounts/<id>/cfd_tunnel, /zones/<id>/rulesets."), {"path": S}, ["path"]),
+    ("ssh_run", ("Run a shell command as root on an allowed host (Frigate LXC, cameras) over SSH. CAN CHANGE ANYTHING on "
+                "that host: follow knowledge/OPS-GUIDE.md (back up first, ask the user before reboots/flashing/network/"
+                "password changes). Cameras: BusyBox, use jct for JSON."), {"host": S, "command": S}, ["host", "command"]),
+]
+
+INSTRUCTIONS = ("Homelab ops API (homelab-collector). Before any work, read_doc('{guide}') for the rules and the map of the "
+                "homelab, and read_doc('CLAUDE.md') for baselines. Reads are safe. ha_request/frigate_request with a "
+                "non-GET method, state-changing ha_ws commands and ssh_run are WRITES: say what you will change, back it "
+                "up, ask the user where the guide says to, verify after.")
+
+
+def handle_rpc(ops, msg):
+    mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+    if mid is None:
+        return None  # notification
+    if method == "initialize":
+        return {"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": params.get("protocolVersion", "2025-06-18"),
+            "capabilities": {"tools": {}}, "serverInfo": {"name": "homelab-ops", "version": __version__},
+            "instructions": INSTRUCTIONS.format(guide=ops.cfg.get("ops_api.guide", "knowledge/OPS-GUIDE.md"))}}
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": mid, "result": {}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": mid, "result": {"tools": [
+            {"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": r}}
+            for n, d, p, r in TOOLS]}}
+    if method == "tools/call":
+        name, args = params.get("name"), params.get("arguments") or {}
+        if name not in {t[0] for t in TOOLS}:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {name}"}}
+        try:
+            out = getattr(ops, name)(**args)
+            if isinstance(out, dict) and "_image" in out:
+                content = [{"type": "image", "data": out["_image"], "mimeType": out["mime"]}]
+            else:
+                content = [{"type": "text", "text": _trim(out)}]
+            return {"jsonrpc": "2.0", "id": mid, "result": {"content": content, "isError": False}}
+        except Exception as e:  # noqa: BLE001
+            return {"jsonrpc": "2.0", "id": mid, "result": {
+                "content": [{"type": "text", "text": f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=2)[-600:]}"}],
+                "isError": True}}
+    return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
+
+
+def make_handler(ops, token):
+    class H(BaseHTTPRequestHandler):
+        def _send(self, code, obj=None):
+            body = json.dumps(obj).encode() if obj is not None else b""
+            self.send_response(code)
+            if obj is not None:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _authed(self):
+            got = self.headers.get("Authorization", "")
+            return bool(token) and hmac.compare_digest(got.encode(), f"Bearer {token}".encode())
+
+        def do_GET(self):
+            if self.path == "/health":
+                return self._send(200, {"ok": True, "version": __version__})
+            self._send(405, {"error": "use POST /mcp"})
+
+        def do_DELETE(self):
+            self._send(405)
+
+        def do_POST(self):
+            if self.path.split("?")[0] != "/mcp":
+                return self._send(404, {"error": "not found"})
+            if not self._authed():
+                return self._send(401, {"error": "unauthorized"})
+            try:
+                msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            except ValueError:
+                return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
+            if isinstance(msg, list):
+                out = [r for r in (handle_rpc(ops, m) for m in msg) if r is not None]
+                return self._send(200, out) if out else self._send(202)
+            r = handle_rpc(ops, msg)
+            return self._send(202) if r is None else self._send(200, r)
+
+        def log_message(self, fmt, *a):  # one line per request, no headers (token stays out of logs)
+            print(f"ops-api {self.address_string()} {fmt % a}", flush=True)
+    return H
+
+
+def serve(cfg):
+    token = cfg.secret("mcp_token")
+    if not token:
+        print("ops-api: secret mcp_token missing; not starting", flush=True)
+        return 3
+    port = int(cfg.get("ops_api.port", 8765))
+    srv = ThreadingHTTPServer(("0.0.0.0", port), make_handler(Ops(cfg), token))
+    print(f"ops-api: listening on :{port}", flush=True)
+    srv.serve_forever()
+    return 0

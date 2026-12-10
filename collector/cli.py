@@ -21,7 +21,8 @@ CHECKS = {
 
 SECRETS = ["pushover_app_token", "pushover_user_key", "kuma_push_tokens", "healthchecks_ping_url", "proxmox_token",
            "pbs_token", "opnsense_key", "opnsense_secret", "unifi_password",
-           "truenas_api_key", "homeassistant_token", "git_deploy_key", "ssh_key"]
+           "truenas_api_key", "homeassistant_token", "git_deploy_key", "ssh_key",
+           "mcp_token", "ops_ssh_key", "cloudflare_api_token"]
 
 
 def selftest(cfg):
@@ -70,7 +71,12 @@ def snapshot(cfg, args=()):
     return snap.snapshot(cfg, dry="--dry-run" in args)
 
 
-JOBS = {"selftest": selftest, "check": check, "nightly": nightly, "digest": digest, "snapshot": snapshot}
+def serve(cfg, args=()):
+    from collector import mcp_server
+    return mcp_server.serve(cfg)
+
+
+JOBS = {"serve": serve, "selftest": selftest, "check": check, "nightly": nightly, "digest": digest, "snapshot": snapshot}
 
 
 def main(argv=None):

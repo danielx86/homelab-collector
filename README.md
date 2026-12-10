@@ -18,6 +18,7 @@ docker run --rm -v ./config:/config:ro -v ./secrets:/secrets:ro ghcr.io/danielx8
 | `snapshot [--dry-run]` | 03:30 daily | copy live config (SSH `cat`, HA, UniFi) into the private repo; commit only changes |
 | `nightly [--seed]` | 06:30 daily | all checks; per-area Kuma push; Pushover for ACT or a WATCH new since last run; report committed |
 | `digest` | Mon 08:00 | all checks + config drift of the week; always pushed |
+| `serve` | always (if config has `ops_api`) | ops API: MCP server for Claude Code on port 8765 (bearer token). Reads + audited writes (HA, NVR, SSH) |
 
 No arguments = run the schedule (supercronic); config `schedule.enabled` picks which scheduled jobs run.
 Outputs without their secret are skipped, so a trial run with no notification secrets is silent.
@@ -29,6 +30,8 @@ Outputs without their secret are skipped, so a trial run with no notification se
 | `/secrets/<name>` | ro | one file per secret (list in `collector/cli.py` `SECRETS`); keep it off any file share |
 | `/state` | rw | last-run state (new-problem tracking, Wi-Fi AP memory, UniFi session, SSH known_hosts) |
 | `/reports` | rw | checkout of the private repo (cloned on first run, pushed with `git_deploy_key`) |
+
+Connect Claude Code: `claude mcp add --transport http homelab http://<host>:<port>/mcp --header "Authorization: Bearer <mcp_token>"`.
 
 Runs as uid 568 (TrueNAS `apps`; build arg APP_UID) (give it read on `/secrets` + `/config`, write on `/state` + `/reports`). No inbound ports.
 Images: `latest` = newest release tag, `main` = newest commit, `vX.Y.Z` per release.

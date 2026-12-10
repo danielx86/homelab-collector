@@ -21,6 +21,7 @@ run as a TrueNAS custom app.
 | Path | What |
 |---|---|
 | `collector/cli.py` | Entry point: `collector <job>`; jobs: `selftest`, `check [name..]`, `nightly [--seed]`, `digest`, `snapshot [--dry-run]`; check registry `CHECKS` |
+| `collector/mcp_server.py` | Ops API: MCP server (Streamable HTTP, JSON only) on `ops_api.port`; tools for checks, HA, Frigate, read-only infra APIs, Cloudflare, SSH, docs. Started next to supercronic by the entrypoint when config has `ops_api` |
 | `collector/jobs.py` | nightly (per-area Kuma, Pushover only for ACT or a WATCH new vs `<state>/nightly.json`, Healthchecks ping, report committed) and digest |
 | `collector/snapshot.py` | Live config (SSH files, HA automations/scenes/helpers/dashboards, UniFi APs/WLANs) into the private repo; commits only changes |
 | `collector/gitrepo.py` | Clone/pull/commit/push of the private repo with a deploy key |
@@ -57,7 +58,10 @@ last-run state), `/reports` (rw, git checkout of the private ops repo; pushed wi
 Runs as uid 568 (TrueNAS `apps`; build arg APP_UID). No inbound ports.
 
 ## Working rules for Claude in this repo
-- Read-only against the homelab: checks only GET/query; never add a write call to a homelab API. Documented exceptions:
+- Checks, snapshot and reports are read-only against the homelab: never add a write call there. The **ops API**
+  (`collector/mcp_server.py`, job `serve`) is the one place with writes, by the owner's decision (2026-12-10): writes are
+  separate tools, audited to `<state>/ops-api-audit.log`, HA automation / Frigate config saves back up first, SSH only
+  to `ops_api.ssh_hosts`, bearer token required. Keep new write tools in that pattern. Other documented exceptions:
   OPNsense log search is a POST that reads; the HA helper snapshot opens an options flow and aborts it (changes nothing).
 - Unconfigured outputs are skipped silently: a trial run with no notification secrets sends nothing.
 - Keep checks independent and wrapped (see `report.section`).
