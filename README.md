@@ -30,7 +30,7 @@ Outputs without their secret are skipped, so a trial run with no notification se
 | `/state` | rw | last-run state (new-problem tracking, Wi-Fi AP memory, UniFi session, SSH known_hosts) |
 | `/reports` | rw | checkout of the private repo (cloned on first run, pushed with `git_deploy_key`) |
 
-Runs as uid 10001 (give it read on `/secrets` + `/config`, write on `/state` + `/reports`). No inbound ports.
+Runs as uid 568 (TrueNAS `apps`; build arg APP_UID) (give it read on `/secrets` + `/config`, write on `/state` + `/reports`). No inbound ports.
 Images: `latest` = newest release tag, `main` = newest commit, `vX.Y.Z` per release.
 
 Personal project; see CLAUDE.md for how it is built. MIT licensed.

@@ -54,7 +54,7 @@ docker build -t collector:dev . && docker run --rm collector:dev selftest
 ## Runtime (TrueNAS custom app)
 Mounts: `/config` (ro, config.yaml), `/secrets` (ro, one file per secret, dataset NOT shared over SMB), `/state` (rw,
 last-run state), `/reports` (rw, git checkout of the private ops repo; pushed with a deploy key from `/secrets`).
-Runs as uid 10001. No inbound ports.
+Runs as uid 568 (TrueNAS `apps`; build arg APP_UID). No inbound ports.
 
 ## Working rules for Claude in this repo
 - Read-only against the homelab: checks only GET/query; never add a write call to a homelab API. Documented exceptions:

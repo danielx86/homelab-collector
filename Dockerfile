@@ -18,7 +18,8 @@ COPY collector ./collector
 COPY docker ./docker
 COPY config.example.yaml ./
 
-RUN useradd -u 10001 -m collector
+ARG APP_UID=568
+RUN groupadd -g ${APP_UID} apps && useradd -u ${APP_UID} -g ${APP_UID} -m collector
 USER collector
 ENV PYTHONUNBUFFERED=1 TZ=America/Chicago
 ENTRYPOINT ["/app/docker/entrypoint.sh"]
