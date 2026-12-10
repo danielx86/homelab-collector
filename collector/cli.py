@@ -1,10 +1,18 @@
-"""collector <job>. Jobs: selftest (phase 2); nightly, digest, snapshot arrive with the ported checks (phase 3)."""
+"""collector <job>. Jobs: selftest, check <name>... ; nightly/digest/snapshot arrive as checks are ported."""
 import sys
 
 from collector import __version__
+from collector.checks import generic, proxmox
 from collector.config import Config
+from collector.report import Report
 
-SECRETS = ["pushover_app_token", "pushover_user_key", "kuma_push_tokens", "healthchecks_ping_url"]
+# name -> (area, source, run(cfg, rep)); a check is skipped when its config section is absent
+CHECKS = {
+    "generic": ("Apps", "checks", generic.run, "checks"),
+    "proxmox": ("Infra", "Proxmox", proxmox.run, "proxmox"),
+}
+
+SECRETS = ["pushover_app_token", "pushover_user_key", "kuma_push_tokens", "healthchecks_ping_url", "proxmox_token"]
 
 
 def selftest(cfg):
@@ -16,7 +24,29 @@ def selftest(cfg):
     return 0
 
 
-JOBS = {"selftest": selftest}
+def run_checks(cfg, names):
+    rep = Report()
+    for n in names:
+        area, src, fn, key = CHECKS[n]
+        if cfg.get(key) is None:
+            continue
+        rep.section(area, src, fn, cfg, rep)
+    return rep
+
+
+def check(cfg, names=()):
+    """Run the named checks (default: all configured) and print the markdown report."""
+    names = list(names) or list(CHECKS)
+    unknown = [n for n in names if n not in CHECKS]
+    if unknown:
+        print(f"unknown check(s): {', '.join(unknown)}; known: {', '.join(CHECKS)}", file=sys.stderr)
+        return 2
+    rep = run_checks(cfg, names)
+    print(rep.markdown("Checks"))
+    return 1 if rep.by_level("ACT") else 0
+
+
+JOBS = {"selftest": selftest, "check": check}
 
 
 def main(argv=None):
@@ -29,4 +59,4 @@ def main(argv=None):
     except FileNotFoundError as e:
         print(f"config not found: {e.filename} (mount it at /config/config.yaml or set COLLECTOR_CONFIG)", file=sys.stderr)
         return 3
-    return JOBS[argv[0]](cfg)
+    return JOBS[argv[0]](cfg, *([argv[1:]] if argv[0] == "check" else []))

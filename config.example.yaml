@@ -1,4 +1,12 @@
 # Example only: fake values. The real file is /config/config.yaml (private).
+proxmox:
+  url: https://hypervisor.example.lan:8006
+  pin: "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
+  retired_guests: []
+checks:            # generic checks: app names live only here
+  - {type: http, name: web-app, url: "http://app.example.lan:8080/", expect: 200}
+  - {type: tcp, name: broker, host: broker.example.lan, port: 1883}
+  - {type: docker_container, name: web-app container, container: compose-web-app-1}
 kuma:
   url: http://kuma.example.lan:3001
 frigate:
