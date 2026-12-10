@@ -10,6 +10,10 @@ run as a TrueNAS custom app.
   mounted read-only at runtime. Code reads them with `config.secret("name")`, which never logs the value.
 - **No site details in code**: no IPs, hostnames, domains, camera names, entity ids or baselines. They come from
   `/config/config.yaml` (example: `config.example.yaml`, fake values only). Tests use fake values too.
+- **App names only in config** (owner's decision 2026-12-10): checks for individual apps/containers are generic types
+  (`docker_container`, `http`, `tcp`, `ping`, `json_query`) driven by config entries; never write an app name
+  (media apps, dashboards, agents) into code, tests, docs or commit messages. Product-specific API modules for core
+  infrastructure (hypervisor, backup server, NAS, Wi-Fi controller, router, NVR, home automation) may be public.
 - GitHub push protection is on; it is a safety net, not the plan. Check `git diff` before every commit.
 - Commits use the GitHub noreply address (repo-local git config).
 
