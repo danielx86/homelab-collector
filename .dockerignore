@@ -1,0 +1,11 @@
+.git
+.github
+.venv
+tests
+**/__pycache__
+config.yaml
+secrets/
+state/
+reports/
+*.md
+!README.md

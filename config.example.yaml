@@ -1,0 +1,14 @@
+# Example only: fake values. The real file is /config/config.yaml (private).
+kuma:
+  url: http://kuma.example.lan:3001
+frigate:
+  url: http://nvr.example.lan:5000
+cameras:
+  front: 192.0.2.10
+  back: 192.0.2.11
+recording_night_max:   # median recording minutes per night hour before a WATCH
+  front: 20
+  back: 30
+wifi:
+  signal_min: -75
+  retries_max: 50
