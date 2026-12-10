@@ -88,6 +88,12 @@ class Ops:
             self.audit("ha_request", {"method": method, "path": path, "body": body}, st)
         return f"HTTP {st}\n{raw}"
 
+    def ha_get(self, path):
+        return self.ha_request("GET", path)
+
+    def frigate_get(self, path, image=False):
+        return self.frigate_request("GET", path, None, image)
+
     def ha_ws(self, message):
         from collector.checks.homeassistant import Api
         res = Api(self.cfg).ws(message)

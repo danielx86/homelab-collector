@@ -61,3 +61,12 @@ def test_write_doc_scope(ops):
     for bad in ("nightly/x.md", "snapshot/a.json", "knowledge/../review/x.md", "review/x.md"):
         r = rpc(ops, "tools/call", {"name": "write_doc", "arguments": {"path": bad, "text": "x", "message": "m"}})["result"]
         assert r["isError"] and "only write" in r["content"][0]["text"]
+
+
+def test_read_tools_are_get_only(ops, monkeypatch):
+    seen = []
+    monkeypatch.setattr(ops, "_ha", lambda m, p, b=None: seen.append(m) or (200, "{}"))
+    rpc(ops, "tools/call", {"name": "ha_get", "arguments": {"path": "/api/states"}})
+    assert seen == ["GET"]
+    schema = {t["name"]: t["inputSchema"]["properties"] for t in rpc(ops, "tools/list")["result"]["tools"]}
+    assert "method" not in schema["ha_get"] and "method" not in schema["frigate_get"]
