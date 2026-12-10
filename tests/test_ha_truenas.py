@@ -82,3 +82,14 @@ def test_wind_detail():
     rep = Report()
     ha.evaluate_wind([(NOW, {"wind_speed": 9}), (NOW + 3600, {"wind_speed": 21})], rep, {"wind_speed": 5, "wind_speed_unit": "mph"})
     assert rep.data["wind"]["max"] == 21
+
+
+def test_cooldown_scope_per_camera():
+    from collector.checks.homeassistant import analyze_alerts
+    rv = [{"id": "a", "camera": "c1", "start_time": 1000, "end_time": 1005, "severity": "alert", "data": {"objects": ["person"]}},
+          {"id": "b", "camera": "c2", "start_time": 1020, "end_time": 1025, "severity": "alert", "data": {"objects": ["person"]}}]
+    base = {"cameras": ["c1", "c2"], "cooldown_s": 60}
+    rows, _ = analyze_alerts(rv, [1001], [(0, "on")], [], base)
+    assert rows[1]["why"] == ["cooldown"]
+    rows, _ = analyze_alerts(rv, [1001], [(0, "on")], [], {**base, "cooldown_scope": "camera"})
+    assert rows[1]["why"] == []

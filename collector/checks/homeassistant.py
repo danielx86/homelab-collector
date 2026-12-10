@@ -21,6 +21,7 @@ alert_chain:                                       # Area "Alert chain": person 
   garage_sensor: binary_sensor.garage_door         # gate: changed < garage_quiet_min before
   garage_quiet_min: 10
   cooldown_s: 60
+  cooldown_scope: all                              # all = one cooldown shared by every camera; camera = per camera
 Secret: homeassistant_token
 """
 import datetime as dt
@@ -141,7 +142,8 @@ def analyze_alerts(reviews, runs, enable_hist, garage_hist, ac):
     """rows: one per person alert on ac['cameras']; why_not explains a missing push (gate) or is 'unexplained'."""
     cams = set(ac.get("cameras", []))
     garage_changes = [w for i, (w, s) in enumerate(garage_hist) if i == 0 or s != garage_hist[i - 1][1]]
-    rows, last_push = [], None
+    per_cam = ac.get("cooldown_scope", "all") == "camera"
+    rows, last_push = [], {}
     for r in sorted(reviews, key=lambda x: x["start_time"]):
         if r.get("severity") != "alert" or "person" not in r["data"]["objects"] or r["camera"] not in cams:
             continue
@@ -154,10 +156,11 @@ def analyze_alerts(reviews, runs, enable_hist, garage_hist, ac):
             gc = [w for w in garage_changes if w <= t]
             if gc and t - gc[-1] < ac.get("garage_quiet_min", 10) * 60:
                 why.append("garage changed just before")
-            if last_push and t - last_push < ac.get("cooldown_s", 60):
+            lp = last_push.get(r["camera"] if per_cam else "*")
+            if lp and t - lp < ac.get("cooldown_s", 60):
                 why.append("cooldown")
         else:
-            last_push = t
+            last_push[r["camera"] if per_cam else "*"] = t
         rows.append({"t": t, "camera": r["camera"], "pushed": pushed, "why": why, "id": r["id"]})
     detections = [r for r in reviews if r.get("severity") == "detection" and "person" in r["data"]["objects"]
                   and r["camera"] in cams]
@@ -199,7 +202,7 @@ def evaluate_alerts(rows, detections, rep):
                  ", ".join(x["why"]) or ("UNEXPLAINED" if not x["pushed"] else ""), x["id"]] for x in rows]
                or [["-", "none", "", "", ""]],
                "Gates: alerts switched off (input_boolean), garage door changed < 10 min before (people at the cars), "
-               "60 s cooldown. UNEXPLAINED = Frigate alerted, nothing held it back, but no push ran: look at HA traces.")
+               "cooldown (alert_chain.cooldown_s / cooldown_scope). UNEXPLAINED = Frigate alerted, nothing held it back, but no push ran: look at HA traces.")
     rep.detail("Person detections without alert (street / outside zones)", ["time", "camera", "review id"],
                [[dt.datetime.fromtimestamp(r["start_time"]).strftime("%m-%d %H:%M:%S"), r["camera"], r["id"]]
                 for r in detections] or [["-", "none", ""]])

@@ -65,6 +65,7 @@ alert_chain:
   garage_sensor: binary_sensor.garage_door
   garage_quiet_min: 10
   cooldown_s: 60
+  cooldown_scope: all       # all = shared by every camera; camera = per camera
 git:                    # private repo for reports + snapshots (secret: git_deploy_key)
   repo_url: git@github.com:owner/private-ops.git
   dir: /reports
