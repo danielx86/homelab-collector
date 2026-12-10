@@ -25,6 +25,7 @@ checks:            # generic checks: app names live only here
 kuma:
   url: http://kuma.example.lan:3001
   status_page: homelab      # public status page: monitor states + 24 h uptime in the report
+  username: admin           # ops API kuma_monitors / kuma_add_monitor (secret kuma_password)
 frigate:
   url: http://nvr.example.lan:5000
   ignore_cameras: []
