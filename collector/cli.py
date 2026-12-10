@@ -2,7 +2,7 @@
 import sys
 
 from collector import __version__
-from collector.checks import generic, proxmox
+from collector.checks import frigate, generic, opnsense, pbs, proxmox, unifi
 from collector.config import Config
 from collector.report import Report
 
@@ -10,9 +10,14 @@ from collector.report import Report
 CHECKS = {
     "generic": ("Apps", "checks", generic.run, "checks"),
     "proxmox": ("Infra", "Proxmox", proxmox.run, "proxmox"),
+    "pbs": ("Infra", "PBS", pbs.run, "pbs"),
+    "opnsense": ("Infra", "OPNsense", opnsense.run, "opnsense"),
+    "unifi": ("Infra", "UniFi", unifi.run, "unifi"),
+    "frigate": ("Infra", "Frigate", frigate.run, "frigate"),
 }
 
-SECRETS = ["pushover_app_token", "pushover_user_key", "kuma_push_tokens", "healthchecks_ping_url", "proxmox_token"]
+SECRETS = ["pushover_app_token", "pushover_user_key", "kuma_push_tokens", "healthchecks_ping_url", "proxmox_token",
+           "pbs_token", "opnsense_key", "opnsense_secret", "unifi_password"]
 
 
 def selftest(cfg):

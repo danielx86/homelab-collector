@@ -3,6 +3,21 @@ proxmox:
   url: https://hypervisor.example.lan:8006
   pin: "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
   retired_guests: []
+pbs:
+  url: https://backup.example.lan:8007
+  pin: "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
+  retired_groups: []
+opnsense:
+  url: https://router.example.lan
+  pin: "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
+  wan_gateway: WAN_DHCP
+unifi:
+  url: https://controller.example.lan:11443
+  pin: "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
+  username: viewer
+  site: default
+state:
+  dir: /state
 checks:            # generic checks: app names live only here
   - {type: http, name: web-app, url: "http://app.example.lan:8080/", expect: 200}
   - {type: tcp, name: broker, host: broker.example.lan, port: 1883}
@@ -11,6 +26,7 @@ kuma:
   url: http://kuma.example.lan:3001
 frigate:
   url: http://nvr.example.lan:5000
+  ignore_cameras: []
 cameras:
   front: 192.0.2.10
   back: 192.0.2.11

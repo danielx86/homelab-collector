@@ -5,8 +5,10 @@ ORDER = {"ACT": 0, "WATCH": 1, "OK": 2}
 
 
 class Report:
-    def __init__(self):
+    def __init__(self, prev_state=None):
         self.lines = []
+        self.prev_state = prev_state or {}  # what the last run saved (e.g. camera APs)
+        self.state = {}                     # what this run wants saved
 
     def add(self, level, area, source, text):
         assert level in ORDER, level

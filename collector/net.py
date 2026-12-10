@@ -18,13 +18,14 @@ def fingerprint(der):
     return ":".join(h[i:i + 2] for i in range(0, 64, 2))
 
 
-def pinned_request(url, pin, headers=None, method="GET", body=None, timeout=30):
+def pinned_raw(url, pin, headers=None, method="GET", body=None, timeout=30):
+    """(status, headers, text). The cert must match `pin` before the request (and any credential) is sent."""
     u = urllib.parse.urlsplit(url)
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE  # self-signed; verified by pin below before anything is sent
     tls = ctx.wrap_socket(socket.create_connection((u.hostname, u.port or 443), timeout=timeout))
-    if fingerprint(tls.getpeercert(binary_form=True)) != pin.upper():
+    if fingerprint(tls.getpeercert(binary_form=True)) != (pin or "").upper():
         tls.close()
         raise PinMismatch(f"{u.hostname}:{u.port} certificate does not match the pinned fingerprint; credentials not sent")
     conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=timeout)
@@ -36,9 +37,15 @@ def pinned_request(url, pin, headers=None, method="GET", body=None, timeout=30):
     conn.request(method, (u.path or "/") + (f"?{u.query}" if u.query else ""), body=data, headers=hdrs)
     r = conn.getresponse()
     raw = r.read().decode()
+    out = (r.status, r.getheaders(), raw)
     conn.close()
-    if r.status != 200:
-        raise RuntimeError(f"HTTP {r.status} {r.reason} for {u.path}")
+    return out
+
+
+def pinned_request(url, pin, headers=None, method="GET", body=None, timeout=30):
+    status, _, raw = pinned_raw(url, pin, headers, method, body, timeout)
+    if status != 200:
+        raise RuntimeError(f"HTTP {status} for {urllib.parse.urlsplit(url).path}")
     return json.loads(raw) if raw else None
 
 
