@@ -94,6 +94,18 @@ class Ops:
     def frigate_get(self, path, image=False):
         return self.frigate_request("GET", path, None, image)
 
+    WS_READ = frozenset({"trace/list", "trace/get", "trace/contexts", "repairs/list_issues", "lovelace/config",
+               "lovelace/dashboards/list", "config_entries/get", "validate_config", "search/related", "get_config",
+               "get_states", "get_services", "config/entity_registry/list", "config/device_registry/list",
+               "config/area_registry/list", "recorder/statistics_during_period", "logbook/get_events", "history/history_during_period"})
+
+    def ha_ws_get(self, message):
+        t = str(message.get("type", ""))
+        if not (t in self.WS_READ or (t.endswith("/list") and t.split("/")[0].startswith(("input_", "counter", "timer", "schedule")))):
+            raise ValueError(f"'{t}' is not a read-only command here; use ha_ws (needs approval)")
+        from collector.checks.homeassistant import Api
+        return Api(self.cfg).ws(message)
+
     def ha_ws(self, message):
         from collector.checks.homeassistant import Api
         res = Api(self.cfg).ws(message)
@@ -237,6 +249,11 @@ TOOLS = [
                    "POST/DELETE = WRITE (save automation, call service /api/services/<domain>/<svc>); automation saves "
                    "back up the old config first."),
      {"method": S, "path": S, "body": O}, ["path"]),
+    ("ha_ws_get", ("Home Assistant websocket, read-only commands only (one message without id): trace/list "
+                   "{\"type\":\"trace/list\",\"domain\":\"automation\",\"item_id\":\"<automation id>\"}, trace/get (+run_id), "
+                   "repairs/list_issues, lovelace/config, lovelace/dashboards/list, config_entries/get, validate_config, "
+                   "search/related, entity/device/area registry list, input_*/list, logbook/get_events, "
+                   "history/history_during_period, recorder/statistics_during_period."), {"message": O}, ["message"]),
     ("ha_ws", ("Home Assistant websocket command (one message without id), e.g. {\"type\":\"trace/list\",\"domain\":\"automation\"}, "
               "{\"type\":\"repairs/list_issues\"}, {\"type\":\"lovelace/config\",\"url_path\":\"my-dashboard\"}. "
               "Commands that change things are writes."), {"message": O}, ["message"]),

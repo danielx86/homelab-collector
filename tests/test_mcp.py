@@ -70,3 +70,8 @@ def test_read_tools_are_get_only(ops, monkeypatch):
     assert seen == ["GET"]
     schema = {t["name"]: t["inputSchema"]["properties"] for t in rpc(ops, "tools/list")["result"]["tools"]}
     assert "method" not in schema["ha_get"] and "method" not in schema["frigate_get"]
+
+
+def test_ha_ws_get_allowlist(ops):
+    r = rpc(ops, "tools/call", {"name": "ha_ws_get", "arguments": {"message": {"type": "call_service", "domain": "x"}}})["result"]
+    assert r["isError"] and "not a read-only command" in r["content"][0]["text"]
