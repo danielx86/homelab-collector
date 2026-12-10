@@ -1,2 +1,2 @@
 """homelab-collector: scheduled read-only homelab checks."""
-__version__ = "0.3.2"
+__version__ = "0.3.3"

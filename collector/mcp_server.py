@@ -226,7 +226,13 @@ TOOLS = [
     ("read_doc", ("Read a file or list a folder of the reports repo: CLAUDE.md (review guide + baselines), knowledge/ "
                  "(OPS-GUIDE.md, reference docs, skills), nightly/, data/, snapshot/ (live config copies), review/."),
      {"path": S}, []),
-    ("ha_request", ("Home Assistant REST API. GET = read (/api/states, /api/states/<id>, /api/history/period/<iso>?end_time=..&"
+    ("ha_get", ("Home Assistant REST GET (read-only): /api/states, /api/states/<id>, /api/history/period/<iso>?end_time=<iso>&"
+                "filter_entity_id=<id>&minimal_response&no_attributes, /api/logbook/<iso>?end_time=<iso>&entity=<id>, "
+                "/api/config/automation/config/<id>, /api/services."), {"path": S}, ["path"]),
+    ("frigate_get", ("Frigate API GET (read-only): /api/stats, /api/config, /api/config/raw, /api/review?after=&before=, "
+                     "/api/<cam>/recordings?after=&before=, /api/<cam>/latest.jpg?height=720&motion=1 (image)."),
+     {"path": S, "image": {"type": "boolean"}}, ["path"]),
+    ("ha_request", ("Home Assistant REST API, any method (use ha_get for reads). GET = read (/api/states, /api/states/<id>, /api/history/period/<iso>?end_time=..&"
                    "filter_entity_id=.., /api/logbook/<iso>?end_time=..&entity=.., /api/config/automation/config/<id>). "
                    "POST/DELETE = WRITE (save automation, call service /api/services/<domain>/<svc>); automation saves "
                    "back up the old config first."),
@@ -234,7 +240,7 @@ TOOLS = [
     ("ha_ws", ("Home Assistant websocket command (one message without id), e.g. {\"type\":\"trace/list\",\"domain\":\"automation\"}, "
               "{\"type\":\"repairs/list_issues\"}, {\"type\":\"lovelace/config\",\"url_path\":\"my-dashboard\"}. "
               "Commands that change things are writes."), {"message": O}, ["message"]),
-    ("frigate_request", ("Frigate API (no auth). GET /api/stats, /api/config, /api/config/raw, /api/review?after=&before=, "
+    ("frigate_request", ("Frigate API (no auth), any method (use frigate_get for reads). GET /api/stats, /api/config, /api/config/raw, /api/review?after=&before=, "
                         "/api/<cam>/recordings?after=&before=, /api/<cam>/latest.jpg?height=720&motion=1 (returned as an "
                         "image). POST /api/config/save?save_option=restart with body = full YAML string = WRITE (old "
                         "config backed up first)."), {"method": S, "path": S, "body": {}, "image": {"type": "boolean"}}, ["path"]),
