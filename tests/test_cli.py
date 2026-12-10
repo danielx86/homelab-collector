@@ -20,3 +20,15 @@ def test_missing_config_is_a_clear_error(monkeypatch, capsys):
     monkeypatch.setenv("COLLECTOR_CONFIG", "/nonexistent/config.yaml")
     assert cli.main(["selftest"]) == 3
     assert "config not found" in capsys.readouterr().err
+
+
+def test_scheduled_job_skipped_unless_enabled(tmp_path, capsys):
+    from collector import cli
+    (tmp_path / "c.yaml").write_text("schedule:\n  enabled: [nightly]\n")
+    import os
+    os.environ["COLLECTOR_CONFIG"] = str(tmp_path / "c.yaml")
+    try:
+        assert cli.main(["digest", "--scheduled"]) == 0
+        assert "skipped" in capsys.readouterr().out
+    finally:
+        del os.environ["COLLECTOR_CONFIG"]

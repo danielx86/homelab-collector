@@ -82,4 +82,10 @@ def main(argv=None):
     except FileNotFoundError as e:
         print(f"config not found: {e.filename} (mount it at /config/config.yaml or set COLLECTOR_CONFIG)", file=sys.stderr)
         return 3
+    if "--scheduled" in argv:  # from the crontab: run only jobs listed in config `schedule.enabled` (default: all)
+        argv = [a for a in argv if a != "--scheduled"]
+        enabled = cfg.get("schedule.enabled")
+        if enabled is not None and argv[0] not in enabled:
+            print(f"{argv[0]}: not in schedule.enabled, skipped")
+            return 0
     return JOBS[argv[0]](cfg, *([argv[1:]] if argv[0] in ("check", "nightly", "digest", "snapshot") else []))

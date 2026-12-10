@@ -36,3 +36,63 @@ recording_night_max:   # median recording minutes per night hour before a WATCH
 wifi:
   signal_min: -75
   retries_max: 50
+truenas:
+  url: wss://nas.example.lan/api/current
+  pin: "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
+  disk_temp_watch: 45
+  disk_temp_act: 50
+  replication_max_age_hours: 26
+homeassistant:
+  url: http://ha.example.lan:8123
+  expect_states: {binary_sensor.front_door: ["on", "off"], input_boolean.person_alerts: ["on"]}
+  disabled_on_purpose: [automation.holiday_lights]
+weather_chain:          # any break here is ACT
+  automation: automation.weather_warning_alerts
+  api_status: binary_sensor.weather_api_status
+  feed_updated: sensor.weather_last_updated
+  max_feed_age_min: 60
+  active_count: sensor.weather_alerts
+  must_be_available: [media_player.bedroom_speaker, light.bedside]
+  notify_services: [mobile_app_phone]
+  update_entity: update.weather_integration
+alert_chain:
+  frigate_url: http://nvr.example.lan:5000
+  push_automation: automation.person_alert_push
+  cameras: [front]
+  enable_switch: input_boolean.person_alerts
+  garage_sensor: binary_sensor.garage_door
+  garage_quiet_min: 10
+  cooldown_s: 60
+git:                    # private repo for reports + snapshots (secret: git_deploy_key)
+  repo_url: git@github.com:owner/private-ops.git
+  dir: /reports
+  branch: main
+  author_name: homelab-collector
+  author_email: collector@example.invalid
+nightly:
+  report_path: reports/nightly/{date}.md
+  report_url: https://github.com/owner/private-ops/blob/main/{path}
+  areas:                # area -> Kuma push token key (secret kuma_push_tokens is {key: token})
+    Infra: nightly_infra
+    Weather chain: nightly_weather_chain
+    Alert chain: nightly_alert_chain
+    Recording: nightly_recording
+    Camera Wi-Fi: nightly_camera_wifi
+digest:
+  report_path: reports/digest-{date}.md
+  kuma_key: digest
+snapshot:               # secret: ssh_key (read-only use: `cat` of each file)
+  kuma_key: snapshot
+  report_url: https://github.com/owner/private-ops/commit/{sha}
+  ssh:
+    - {host: 192.0.2.24, path: /config/config.yml, out: nvr/config.yml}
+    - {host: 192.0.2.10, path: /etc/app.json, out: cams/front.json, json: true, allow_secrets: {".rtsp.password": "default"}}
+  homeassistant:
+    automations_dir: ha/automations
+    scenes_dir: ha/scenes
+    helpers_file: ha/helpers.json
+    integrations_file: ha/integrations.json
+    dashboards_dir: ha/dashboards
+  unifi: {aps_file: unifi/aps.json, wlans_file: unifi/wlans.json}
+schedule:
+  enabled: [snapshot, nightly, digest]   # jobs the built-in crontab runs
