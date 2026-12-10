@@ -26,7 +26,8 @@ class WebSocket:
                 raise PinMismatch(f"{u.hostname}:{port} certificate does not match the pinned fingerprint")
         self.s = s
         key = base64.b64encode(os.urandom(16)).decode()
-        s.sendall((f"GET {u.path or '/'} HTTP/1.1\r\nHost: {u.hostname}:{port}\r\nUpgrade: websocket\r\n"
+        target = (u.path or '/') + ('?' + u.query if u.query else '')
+        s.sendall((f"GET {target} HTTP/1.1\r\nHost: {u.hostname}:{port}\r\nUpgrade: websocket\r\n"
                    f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         head = b""
         while b"\r\n\r\n" not in head:
@@ -38,7 +39,10 @@ class WebSocket:
             raise ConnectionError("websocket upgrade failed: " + head.split(b"\r\n")[0].decode(errors="replace"))
 
     def send(self, obj):
-        data = json.dumps(obj).encode()
+        self.send_text(json.dumps(obj))
+
+    def send_text(self, text):
+        data = text.encode()
         mask = os.urandom(4)
         n = len(data)
         hdr = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n)
@@ -55,6 +59,9 @@ class WebSocket:
         return buf
 
     def recv(self):
+        return json.loads(self.recv_text())
+
+    def recv_text(self):
         msg = b""
         while True:
             b1, b2 = self._exact(2)
@@ -72,7 +79,7 @@ class WebSocket:
                 raise ConnectionError("server closed websocket")
             msg += payload
             if b1 & 0x80:
-                return json.loads(msg)
+                return msg.decode()
 
     def close(self):
         try:

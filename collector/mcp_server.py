@@ -64,7 +64,7 @@ class Ops:
         roots = self.cfg.get("ops_api.files") or {}
         if root not in roots:
             raise ValueError(f"unknown root {root!r}; configured: {sorted(roots)}")
-        base = Path(roots[root]).resolve()
+        base = Path(str(roots[root]).removesuffix(":ro")).resolve()
         target = (base / (path or "")).resolve()
         if target != base and base not in target.parents:
             raise ValueError("path escapes the root")
@@ -77,6 +77,8 @@ class Ops:
         return t.read_text(errors="replace")[:MAX_OUT]
 
     def file_write(self, root, path, text):
+        if str((self.cfg.get("ops_api.files") or {}).get(root, "")).endswith(":ro"):
+            raise ValueError(f"root {root!r} is read-only")
         base, t = self._file(root, path)
         if t == base or t.is_dir():
             raise ValueError("path must be a file")
@@ -165,6 +167,136 @@ class Ops:
     def proxmox_get(self, path):
         from collector.checks.proxmox import Api
         return Api(self.cfg).get(path)
+
+    def app_logs(self, app, service="", lines=100, grep=""):
+        """Last lines of a TrueNAS app container log (read-only API key, log follow subscription)."""
+        import re
+        import time
+
+        from collector.checks.truenas import Rpc
+        lines = max(1, min(int(lines or 100), 2000))
+        rpc = Rpc(self.cfg)
+        try:
+            found = rpc.call("app.query", [[["name", "=", app]]])
+            if not found:
+                raise ValueError(f"no app {app!r}")
+            ctrs = found[0].get("active_workloads", {}).get("container_details", [])
+            pick = [c for c in ctrs if c.get("service_name") == (service or app)] or \
+                   [c for c in ctrs if c.get("state") == "running"]
+            if not pick:
+                return f"no running container; services: {[c.get('service_name') for c in ctrs]}"
+            c = pick[0]
+            ev = "app.container_log_follow:" + json.dumps({"app_name": app, "container_id": c["id"], "tail_lines": lines})
+            rpc.n += 1
+            rpc.w.send({"jsonrpc": "2.0", "id": rpc.n, "method": "core.subscribe", "params": [ev]})
+            out, t_last, t0 = [], None, time.time()
+            rpc.w.s.settimeout(2)
+            while time.time() - t0 < 20:
+                try:
+                    m = rpc.w.recv()
+                except (TimeoutError, OSError):
+                    break
+                if m.get("id") == rpc.n and "error" in m:
+                    raise RuntimeError(str(m["error"])[:200])
+                if m.get("method") == "collection_update":
+                    out.append(str((m["params"].get("fields") or {}).get("data", "")).rstrip("\n"))
+                    t_last = time.time()
+                    if len(out) >= lines:
+                        break
+                elif t_last and time.time() - t_last > 2:
+                    break
+        finally:
+            rpc.w.close()
+        if grep:
+            out = [x for x in out if re.search(grep, x, re.IGNORECASE)]
+        return f"{app}/{c.get('service_name')} ({c.get('state')}), last {len(out)} lines:\n" + "\n".join(out)
+
+    def kuma_monitors(self):
+        from collector.kuma_io import Kuma
+        k = Kuma(self.cfg)
+        try:
+            mons = k.monitors()
+        finally:
+            k.close()
+        names = {m["id"]: m["name"] for m in mons.values()}
+        rows = [{"id": m["id"], "name": m["name"], "type": m["type"], "active": m.get("active"),
+                 "group": names.get(m.get("parent")), "target": m.get("docker_container") or m.get("url") or m.get("hostname"),
+                 "alerts": bool(m.get("notificationIDList"))} for m in sorted(mons.values(), key=lambda m: m["id"])]
+        return json.dumps(rows, indent=1)
+
+    def kuma_add_monitor(self, name, copy_from, changes=None):
+        """Add a monitor by copying an existing one of the same kind (all Kuma 2 fields stay valid), then re-sync the
+        status page groups."""
+        from collector.kuma_io import Kuma
+        k = Kuma(self.cfg)
+        try:
+            mons = k.monitors()
+            by_name = {m["name"]: m for m in mons.values()}
+            if name in by_name:
+                raise ValueError(f"monitor {name!r} already exists (id {by_name[name]['id']})")
+            if copy_from not in by_name:
+                raise ValueError(f"no monitor {copy_from!r} to copy; see kuma_monitors")
+            d = k.emit("getMonitor", by_name[copy_from]["id"])["monitor"]
+            changes = dict(changes or {})
+            group = changes.pop("group", None)
+            if group is not None:
+                gids = [m["id"] for m in mons.values() if m["type"] == "group" and m["name"] == group]
+                if not gids:
+                    raise ValueError(f"no group {group!r}")
+                d["parent"] = gids[0]
+            for f in ("id", "pushToken", "tags", "maintenance", "path", "pathName", "childrenIDs", "forceInactive",
+                      "screenshot", "includeSensitiveData"):
+                d.pop(f, None)
+            if "notificationIDList" in d and isinstance(d["notificationIDList"], list):
+                d["notificationIDList"] = {str(i): True for i in d["notificationIDList"]}
+            d.update(changes)
+            d["name"] = name
+            r = k.emit("add", d)
+            if not r.get("ok"):
+                raise RuntimeError(f"Kuma add failed: {r.get('msg')}")
+            sp = self.cfg.get("kuma.status_page")
+            synced = k.sync_status_page(sp).get("ok") if sp else None
+        finally:
+            k.close()
+        self.audit("kuma_add_monitor", {"name": name, "copy_from": copy_from, "changes": changes}, r)
+        return f"added {name!r} (id {r.get('monitorID')}); status page synced: {synced}"
+
+    def proxmox_snapshot(self, action, vmid=None, name="", description=""):
+        """Snapshots with a separate token that may only snapshot (secret proxmox_snapshot_token). Names get the
+        prefix 'ops-'; delete only works on 'ops-' snapshots."""
+        from collector.checks.proxmox import Api
+        if action == "list" and vmid is None:
+            out = []
+            for g in Api(self.cfg).get("/cluster/resources?type=vm"):
+                snaps = Api(self.cfg).get(f"/nodes/{g['node']}/{g['type']}/{g['vmid']}/snapshot")
+                out += [f"{g['vmid']} {g.get('name')}: {x['name']} {x.get('snaptime', '')}" for x in snaps if x["name"] != "current"]
+            return "\n".join(out) or "no snapshots"
+        g = [x for x in Api(self.cfg).get("/cluster/resources?type=vm") if str(x["vmid"]) == str(vmid)]
+        if not g:
+            raise ValueError(f"no guest {vmid}")
+        g = g[0]
+        path = f"/nodes/{g['node']}/{g['type']}/{g['vmid']}/snapshot"
+        if action == "list":
+            return json.dumps([x for x in Api(self.cfg).get(path) if x["name"] != "current"], indent=1)
+        tok = self.cfg.secret("proxmox_snapshot_token")
+        if not tok:
+            raise RuntimeError("secret proxmox_snapshot_token missing")
+        import re
+        import urllib.parse
+        snap = name if name.startswith("ops-") else "ops-" + name
+        if not re.fullmatch(r"ops-[A-Za-z0-9_-]{1,36}", snap):
+            raise ValueError("name: letters, digits, - and _ only (max 36)")
+        hdr = {"Authorization": "PVEAPIToken=" + tok, "Content-Type": "application/x-www-form-urlencoded"}
+        base, pin = self.cfg.get("proxmox.url").rstrip("/") + "/api2/json", self.cfg.get("proxmox.pin")
+        if action == "create":
+            body = urllib.parse.urlencode({"snapname": snap, "description": description or "ops API"}).encode()
+            r = net.pinned_request(base + path, pin, hdr, "POST", body)
+        elif action == "delete":
+            r = net.pinned_request(f"{base}{path}/{snap}", pin, hdr, "DELETE")
+        else:
+            raise ValueError("action: list, create or delete")
+        self.audit("proxmox_snapshot", {"action": action, "vmid": vmid, "name": snap}, r)
+        return f"{action} {snap} on {g['type']} {vmid} ({g.get('name')}): task {(r or {}).get('data')}"
 
     def pbs_get(self, path):
         hdr = {"Authorization": "PBSAPIToken=" + (self.cfg.secret("pbs_token") or "")}
@@ -320,6 +452,18 @@ TOOLS = [
                    "'homepage' path 'services.yaml'."), {"root": S, "path": S}, ["root"]),
     ("file_write", ("Write a whole text file in a configured file root (previous version backed up first). Send the "
                     "full new file text; read it first."), {"root": S, "path": S, "text": S}, ["root", "path", "text"]),
+    ("app_logs", ("Last lines of a TrueNAS app's container log (read-only), e.g. app 'mealie', optional service "
+                  "('postgres'), lines (default 100, max 2000), grep (regex filter)."),
+     {"app": S, "service": S, "lines": {"type": "integer"}, "grep": S}, ["app"]),
+    ("kuma_monitors", "List Uptime Kuma monitors: id, name, type, group, target, active, alerts.", {}, []),
+    ("kuma_add_monitor", ("Add an Uptime Kuma monitor by copying an existing one of the same kind (copy_from = its name), "
+                          "with changes, e.g. {\"docker_container\": \"ix-mealie-mealie-1\", \"group\": \"TrueNAS apps\"} or "
+                          "{\"url\": \"http://...\"}; keeps the copied alerting. Re-syncs the status page."),
+     {"name": S, "copy_from": S, "changes": O}, ["name", "copy_from"]),
+    ("proxmox_snapshot", ("Proxmox guest snapshots: action list (vmid optional), create (vmid, name, description; name "
+                          "gets prefix 'ops-', no RAM state) before a risky change, delete (only 'ops-' snapshots) "
+                          "once the change is verified."),
+     {"action": S, "vmid": {"type": "integer"}, "name": S, "description": S}, ["action"]),
     ("proxmox_get", "Proxmox VE API GET (read-only token), path after /api2/json, e.g. /nodes/pve/qemu, /cluster/resources.",
      {"path": S}, ["path"]),
     ("pbs_get", "Proxmox Backup Server API GET (read-only), path after /api2/json, e.g. /admin/datastore.", {"path": S}, ["path"]),
