@@ -82,3 +82,17 @@ def test_write_review_rejects_old_dates(ops):
     assert r["isError"] and "today or yesterday" in r["content"][0]["text"]
     r = rpc(ops, "tools/call", {"name": "write_review", "arguments": {"date": "../x", "text": "x"}})["result"]
     assert r["isError"]
+
+
+def test_file_tools(ops, tmp_path, monkeypatch):
+    root = tmp_path / "dash"
+    root.mkdir()
+    (root / "a.yaml").write_text("x: 1\n")
+    orig = ops.cfg.get
+    monkeypatch.setattr(ops.cfg, "get", lambda k, *d: {"dash": str(root)} if k == "ops_api.files" else orig(k, *d))
+    call = lambda n, a: rpc(ops, "tools/call", {"name": n, "arguments": a})["result"]
+    assert "a.yaml" in call("file_read", {"root": "dash"})["content"][0]["text"]
+    r = call("file_write", {"root": "dash", "path": "a.yaml", "text": "x: 2\n"})
+    assert not r["isError"] and (root / "a.yaml").read_text() == "x: 2\n"
+    assert call("file_read", {"root": "dash", "path": "../x"})["isError"]
+    assert call("file_write", {"root": "other", "path": "a", "text": ""})["isError"]

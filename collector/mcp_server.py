@@ -59,6 +59,35 @@ class Ops:
         p.write_text(text if isinstance(text, str) else json.dumps(text, indent=1))
         return str(p)
 
+    def _file(self, root, path):
+        """Resolve root/path inside a configured ops_api.files root (no escaping via .. or symlinks)."""
+        roots = self.cfg.get("ops_api.files") or {}
+        if root not in roots:
+            raise ValueError(f"unknown root {root!r}; configured: {sorted(roots)}")
+        base = Path(roots[root]).resolve()
+        target = (base / (path or "")).resolve()
+        if target != base and base not in target.parents:
+            raise ValueError("path escapes the root")
+        return base, target
+
+    def file_read(self, root, path=""):
+        _, t = self._file(root, path)
+        if t.is_dir():
+            return "\n".join(sorted(f"{c.name}/" if c.is_dir() else c.name for c in t.iterdir()))
+        return t.read_text(errors="replace")[:MAX_OUT]
+
+    def file_write(self, root, path, text):
+        base, t = self._file(root, path)
+        if t == base or t.is_dir():
+            raise ValueError("path must be a file")
+        if len(text) > 500_000:
+            raise ValueError("file too large")
+        bak = self.backup(f"{root}-{str(t.relative_to(base)).replace('/', '_')}", t.read_text()) if t.exists() else None
+        t.parent.mkdir(parents=True, exist_ok=True)
+        t.write_text(text)
+        self.audit("file_write", {"root": root, "path": path}, bak)
+        return f"wrote {root}/{path} ({len(text)} chars); previous version: {bak or 'none (new file)'}"
+
     def _ha(self, method, path, body=None):
         base = self.cfg.get("homeassistant.url").rstrip("/")
         req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None,
@@ -287,6 +316,10 @@ TOOLS = [
      {"path": S, "text": S, "message": S}, ["path", "text", "message"]),
     ("write_review", ("Commit the daily review as review/<date>.md in the reports repo (only that path; date = today or "
                       "yesterday, YYYY-MM-DD). Send the full markdown."), {"date": S, "text": S}, ["date", "text"]),
+    ("file_read", ("Read a file or list a folder in a configured file root (config ops_api.files), e.g. root "
+                   "'homepage' path 'services.yaml'."), {"root": S, "path": S}, ["root"]),
+    ("file_write", ("Write a whole text file in a configured file root (previous version backed up first). Send the "
+                    "full new file text; read it first."), {"root": S, "path": S, "text": S}, ["root", "path", "text"]),
     ("proxmox_get", "Proxmox VE API GET (read-only token), path after /api2/json, e.g. /nodes/pve/qemu, /cluster/resources.",
      {"path": S}, ["path"]),
     ("pbs_get", "Proxmox Backup Server API GET (read-only), path after /api2/json, e.g. /admin/datastore.", {"path": S}, ["path"]),

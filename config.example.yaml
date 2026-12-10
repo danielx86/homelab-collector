@@ -109,3 +109,5 @@ ops_api:                 # MCP server for Claude Code (secrets: mcp_token, ops_s
   ssh_hosts: [192.0.2.24, 192.0.2.10]
   docs_dir: /reports
   guide: knowledge/OPS-GUIDE.md
+  files:                 # optional: folders mounted into the container that file_read / file_write may use
+    dashboard: /dashboard
