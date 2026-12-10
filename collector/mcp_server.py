@@ -42,6 +42,7 @@ class Ops:
         self.cfg = cfg
         self.state = Path(cfg.get("state.dir", "/state"))
         self.lock = threading.Lock()
+        self.synced = 0.0
 
     # ---- helpers
     def audit(self, tool, args, result):
@@ -181,7 +182,24 @@ class Ops:
         self.audit("write_doc", {"path": path, "message": message}, sha)
         return f"committed {sha or '(no change)'}"
 
+    def _fresh_docs(self):
+        """Pull the docs checkout at most every 5 minutes so guides edited elsewhere show up."""
+        import time
+        if time.time() - self.synced < 300 or not self.cfg.get("git.repo_url"):
+            return
+        from collector import gitrepo
+        repo = gitrepo.Repo(self.cfg)
+        try:
+            with self.lock:
+                repo.sync()
+            self.synced = time.time()
+        except Exception as e:  # noqa: BLE001
+            print(f"ops-api: docs pull failed: {e}", flush=True)
+        finally:
+            repo.close()
+
     def read_doc(self, path=""):
+        self._fresh_docs()
         root = Path(self.cfg.get("ops_api.docs_dir", "/reports")).resolve()
         p = (root / path).resolve()
         if root not in p.parents and p != root:
