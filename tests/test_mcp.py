@@ -75,3 +75,10 @@ def test_read_tools_are_get_only(ops, monkeypatch):
 def test_ha_ws_get_allowlist(ops):
     r = rpc(ops, "tools/call", {"name": "ha_ws_get", "arguments": {"message": {"type": "call_service", "domain": "x"}}})["result"]
     assert r["isError"] and "not a read-only command" in r["content"][0]["text"]
+
+
+def test_write_review_rejects_old_dates(ops):
+    r = rpc(ops, "tools/call", {"name": "write_review", "arguments": {"date": "2020-01-01", "text": "x"}})["result"]
+    assert r["isError"] and "today or yesterday" in r["content"][0]["text"]
+    r = rpc(ops, "tools/call", {"name": "write_review", "arguments": {"date": "../x", "text": "x"}})["result"]
+    assert r["isError"]

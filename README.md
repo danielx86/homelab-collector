@@ -18,7 +18,7 @@ docker run --rm -v ./config:/config:ro -v ./secrets:/secrets:ro ghcr.io/danielx8
 | `snapshot [--dry-run]` | 03:30 daily | copy live config (SSH `cat`, HA, UniFi) into the private repo; commit only changes |
 | `nightly [--seed]` | 06:30 daily | all checks; per-area Kuma push; Pushover for ACT or a WATCH new since last run; report committed |
 | `digest` | Mon 08:00 | all checks + config drift of the week; always pushed |
-| `serve` | always (if config has `ops_api`) | ops API: MCP server for Claude Code on port 8765 (bearer token). Reads + audited writes (HA, NVR, SSH) |
+| `serve` | always (if config has `ops_api`) | ops API: MCP server for Claude Code on port 8765 (bearer token). Reads + audited writes (HA, NVR, SSH, docs, daily review) |
 
 No arguments = run the schedule (supercronic); config `schedule.enabled` picks which scheduled jobs run.
 Outputs without their secret are skipped, so a trial run with no notification secrets is silent.

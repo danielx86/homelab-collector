@@ -200,6 +200,27 @@ class Ops:
         self.audit("write_doc", {"path": path, "message": message}, sha)
         return f"committed {sha or '(no change)'}"
 
+    def write_review(self, date, text):
+        """Commit review/<date>.md only (for an unattended daily reviewer; no other path is possible)."""
+        import datetime as dt
+
+        from collector import gitrepo
+        d = dt.date.fromisoformat(date)
+        if abs((dt.date.today() - d).days) > 1:
+            raise ValueError("date must be today or yesterday (YYYY-MM-DD)")
+        if not text.strip() or len(text) > 200_000:
+            raise ValueError("text must be non-empty markdown under 200 kB")
+        path = f"review/{d.isoformat()}.md"
+        repo = gitrepo.Repo(self.cfg)
+        try:
+            with self.lock:
+                repo.sync()
+                sha = repo.commit_files({path: text}, f"Review {d.isoformat()}")
+        finally:
+            repo.close()
+        self.audit("write_review", {"path": path}, sha)
+        return f"committed {path} {sha or '(no change)'}"
+
     def _fresh_docs(self):
         """Pull the docs checkout at most every 5 minutes so guides edited elsewhere show up."""
         import time
@@ -264,6 +285,8 @@ TOOLS = [
     ("write_doc", ("Commit a file to the reports repo (knowledge/** or CLAUDE.md only), e.g. append to knowledge/CHANGELOG.md "
                   "after a change, or update a baseline in CLAUDE.md. Send the full new file text."),
      {"path": S, "text": S, "message": S}, ["path", "text", "message"]),
+    ("write_review", ("Commit the daily review as review/<date>.md in the reports repo (only that path; date = today or "
+                      "yesterday, YYYY-MM-DD). Send the full markdown."), {"date": S, "text": S}, ["date", "text"]),
     ("proxmox_get", "Proxmox VE API GET (read-only token), path after /api2/json, e.g. /nodes/pve/qemu, /cluster/resources.",
      {"path": S}, ["path"]),
     ("pbs_get", "Proxmox Backup Server API GET (read-only), path after /api2/json, e.g. /admin/datastore.", {"path": S}, ["path"]),
