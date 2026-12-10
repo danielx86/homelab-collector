@@ -23,6 +23,8 @@ class Repo:
         key = cfg.secret("git_deploy_key")
         self.env = dict(os.environ, GIT_AUTHOR_NAME=cfg.get("git.author_name", "homelab-collector"),
                         GIT_AUTHOR_EMAIL=cfg.get("git.author_email", "collector@example.invalid"))
+        # repo dir on a share/ACL dataset may not show as owned by our uid: git's "dubious ownership" check would refuse it
+        self.env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="safe.directory", GIT_CONFIG_VALUE_0="*")
         self.env["GIT_COMMITTER_NAME"], self.env["GIT_COMMITTER_EMAIL"] = self.env["GIT_AUTHOR_NAME"], self.env["GIT_AUTHOR_EMAIL"]
         if key:
             fd, self.keyfile = tempfile.mkstemp(prefix="deploykey-")

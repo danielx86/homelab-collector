@@ -12,6 +12,7 @@ digest:
 import datetime as dt
 import html
 import json
+import sys
 from pathlib import Path
 
 from collector import gitrepo
@@ -39,6 +40,7 @@ def _commit(cfg, rel, text, msg, rep):
         return repo.commit_files({rel: text}, msg)
     except Exception as e:  # noqa: BLE001
         rep.add("WATCH", "Infra", "collector", f"report not committed: {e}")
+        print(f"WATCH collector: report not committed: {e}", file=sys.stderr)
         return ""
     finally:
         repo.close()
@@ -68,16 +70,19 @@ def nightly(cfg, seed=False):
     prev = json.loads(sf.read_text()) if sf.exists() else {}
     rep = run_all(cfg, prev)
     _drift(cfg, rep)
-    act, watch = rep.by_level("ACT"), rep.by_level("WATCH")
     seen = set(prev.get("watch", []))
-    new_watch = [x for x in watch if norm(f"{x[2]}: {x[3]}") not in seen]
-    rep.state["watch"] = sorted({norm(f"{x[2]}: {x[3]}") for x in watch})
+
+    def new(lines):
+        return [x for x in lines if norm(f"{x[2]}: {x[3]}") not in seen]
     today = dt.date.today().isoformat()
     text = rep.markdown(f"Nightly check {today}").replace(
-        "to watch.", f"to watch ({len(new_watch)} new since last run).", 1)
+        "to watch.", f"to watch ({len(new(rep.by_level('WATCH')))} new since last run).", 1)
     print(text)
     rel = cfg.get("nightly.report_path", "reports/nightly/{date}.md").format(date=today)
     _commit(cfg, rel, text, f"Nightly check {today}", rep)
+    act, watch = rep.by_level("ACT"), rep.by_level("WATCH")  # after the commit: a commit failure counts too
+    new_watch = new(watch)
+    rep.state["watch"] = sorted({norm(f"{x[2]}: {x[3]}") for x in watch})
     for area, key in (cfg.get("nightly.areas", {}) or {}).items():
         mine = [x for x in rep.sorted() if x[1] == area]
         bad = [x for x in mine if x[0] != "OK"]
