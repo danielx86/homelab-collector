@@ -16,7 +16,7 @@ from pathlib import Path
 
 from collector import gitrepo
 from collector.notify import healthchecks, kuma, pushover
-from collector.report import Report, norm
+from collector.report import norm
 
 AREAS = ["Infra", "Weather chain", "Alert chain", "Recording", "Camera Wi-Fi", "Apps"]
 
